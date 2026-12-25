@@ -11,6 +11,8 @@ Release builds are produced by GitHub Actions on GitHub-hosted runners. Signing 
 
 A new tag creates a **draft** release with the EXE. Write the release notes, then publish the draft. If the release already exists, its assets are replaced. "Run workflow" does everything except creating the release, which makes it a dry run.
 
+[`global.json`](../global.json) pins the .NET 10 SDK. Without it, the runner would use the newest SDK it has installed, and releases could differ from local builds.
+
 Signing only runs when the repository variable `SIGNPATH_ORGANIZATION_ID` is set. Without it, the workflow attaches the unsigned EXE.
 
 ## One-time setup
