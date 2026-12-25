@@ -48,7 +48,6 @@ In the repository under *Settings → Secrets and variables → Actions*:
 Notes:
 - Never replace the EXE of a published release. Installed apps only compare version numbers, so nobody who already has that version would get the new file. Publish a fixed version with a higher number instead.
 - If a release turns out to be broken, delete it or mark it as a pre-release. Installed apps then see the previous release as the latest one and stop offering the broken version.
-- Turning on immutable releases in the repository settings prevents published files and tags from being changed later.
 - Once signing is active, Windows shows "SignPath Foundation" as the publisher.
 - SmartScreen builds reputation over time, so a warning may still appear for the first downloads of a new signed release.
 

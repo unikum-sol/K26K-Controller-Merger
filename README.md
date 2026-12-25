@@ -75,7 +75,9 @@ Settings are stored in `%APPDATA%\K26KControllerMerger\settings.json`, the log i
 ### Hiding controllers
 
 - Hidden controllers are invisible to games and other apps **only while K26K Controller Merger is running**. Quitting, logging off or shutting down makes them visible again; the next start hides them again.
+- Xbox controllers are hidden completely: from XInput as well as from DirectInput, RawInput and Steam Input.
 - Games, Steam and other apps that were already running keep seeing a controller until you restart them.
+- When you switch to another Windows user without signing out, the app pauses and makes your controllers visible until you come back.
 - The app never hides its own virtual controller and never touches HidHide entries made by you or other tools.
 - A controller that can't be identified reliably (for example several pads on one wireless receiver) shows "Can't be hidden" instead of the switch.
 
@@ -90,6 +92,7 @@ Settings are stored in `%APPDATA%\K26KControllerMerger\settings.json`, the log i
 - If the new version doesn't start, the app returns to the previous version and your previous settings.
 - The check only asks GitHub for the latest release. It sends neither the installed version nor anything about you or your PC; as with any website, GitHub sees your IP address.
 - Versions up to 1.3 can't update themselves: download the current EXE once and replace the old one.
+- What's new in each version is described in the [release notes](../../releases).
 
 ## Building (developers)
 
