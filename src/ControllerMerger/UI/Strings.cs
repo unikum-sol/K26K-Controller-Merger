@@ -34,6 +34,9 @@ internal static class Strings
         ["PadHideNeedsHidHideTip"] = ("Zum Verstecken wird HidHide benötigt.", "Hiding requires HidHide."),
         ["HiddenTag"] = ("Versteckt", "Hidden"),
 
+        ["StartFailed"] = ("K26K Controller Merger konnte nicht starten.\n\nEinzelheiten stehen in der Logdatei:\n{0}",
+                           "K26K Controller Merger could not start.\n\nDetails are in the log file:\n{0}"),
+
         // ---------------------------------------------------------------- Window titles
         ["SettingsTitle"] = ("K26K Controller Merger – Einstellungen", "K26K Controller Merger – Settings"),
         ["PopupTitle"] = ("K26K Controller Merger – Status", "K26K Controller Merger – Status"),
@@ -117,7 +120,7 @@ internal static class Strings
                               "Shorter means faster response at slightly higher CPU load. Recommended: 4 ms."),
 
         // ---------------------------------------------------------------- General
-        ["GenLead"] = ("Verhalten, Darstellung und technische Details.", "Behavior, appearance and technical details."),
+        ["GenLead"] = ("Updates, Verhalten, Darstellung und technische Details.", "Updates, behavior, appearance and technical details."),
         ["GenBehavior"] = ("Verhalten", "Behavior"),
         ["GenRumble"] = ("Vibration weitergeben", "Forward rumble"),
         ["GenRumbleDesc"] = ("Vibration aus Spielen geht an alle aktiven Controller, die sie unterstützen.",
@@ -154,6 +157,66 @@ internal static class Strings
         ["GenSdl"] = ("Eingabebibliothek (SDL)", "Input library (SDL)"),
         ["GenSdlDesc"] = ("Erkennt Xbox-, PlayStation-, Switch- und HID-Controller.", "Detects Xbox, PlayStation, Switch and HID controllers."),
         ["GenOpenLog"] = ("Logdatei öffnen", "Open log file"),
+
+        // ---------------------------------------------------------------- Updates
+        ["UpSection"] = ("Updates", "Updates"),
+        ["UpCurrent"] = ("Version {0} ist installiert", "Version {0} is installed"),
+        ["UpLatest"] = ("Das ist die neueste Version. Zuletzt gesucht: {0}", "This is the latest version. Last checked: {0}"),
+        ["UpLastSuccess"] = ("Letzte erfolgreiche Suche: {0}", "Last successful check: {0}"),
+        ["UpNever"] = ("Es wurde noch nicht nach Updates gesucht.", "Not checked for updates yet."),
+        ["UpToday"] = ("heute, {0}", "today, {0}"),
+        ["UpYesterday"] = ("gestern, {0}", "yesterday, {0}"),
+        ["UpDone"] = ("Das Update ist abgeschlossen.", "The update is complete."),
+        ["UpChecking"] = ("Suche nach Updates …", "Checking for updates …"),
+        ["UpCheckingDetail"] = ("Installiert ist Version {0}.", "You have version {0}."),
+        ["UpAvailable"] = ("Version {0} ist verfügbar", "Version {0} is available"),
+        ["UpAvailableDetail"] = ("Zum Aktualisieren startet die App kurz neu, der virtuelle Controller ist dabei einige Sekunden weg.",
+                                 "The app restarts briefly to update, and the virtual controller is gone for a few seconds."),
+        ["UpDownloading"] = ("Version {0} wird geladen", "Downloading version {0}"),
+        ["UpDownloadStarting"] = ("Verbindung wird aufgebaut …", "Connecting …"),
+        ["UpDownloadDetail"] = ("{0}. Beim Neustart ist der virtuelle Controller kurz weg.",
+                                "{0}. The virtual controller is briefly gone at restart."),
+        ["UpMegabytes"] = ("{0} von {1} MB", "{0} of {1} MB"),
+        ["UpVerifying"] = ("Version {0} wird geprüft", "Verifying version {0}"),
+        ["UpVerifyingDetail"] = ("Die App prüft, ob die neue Version vollständig ist und startet.", "Making sure the new version is complete and starts."),
+        ["UpWaiting"] = ("Version {0} ist bereit", "Version {0} is ready"),
+        ["UpWaitingDetail"] = ("Die App startet neu, sobald du das Vollbild verlässt.", "The app restarts as soon as you leave full screen."),
+        ["UpRestarting"] = ("Version {0} wird installiert", "Installing version {0}"),
+        ["UpRestartingDetail"] = ("Die App startet gleich neu, der virtuelle Controller ist kurz weg.",
+                                  "The app restarts in a moment and the virtual controller is briefly gone."),
+        ["UpFailed"] = ("Das Update hat nicht geklappt", "The update didn't work"),
+        ["UpCheckFailed"] = ("Die Suche hat nicht geklappt", "The check didn't work"),
+        ["UpCheck"] = ("Jetzt suchen", "Check now"),
+        ["UpInstall"] = ("Jetzt aktualisieren", "Update now"),
+        ["UpInstallShort"] = ("Aktualisieren", "Update"),
+        ["UpInstallName"] = ("Auf Version {0} aktualisieren", "Update to version {0}"),
+        ["UpCancelName"] = ("Update abbrechen", "Cancel update"),
+        ["UpShow"] = ("Anzeigen", "Show"),
+        ["UpNotes"] = ("Was ist neu?", "What's new?"),
+        ["UpOpenPage"] = ("Download-Seite öffnen", "Open download page"),
+        ["UpOpenFolder"] = ("App-Ordner öffnen", "Open app folder"),
+        ["UpAuto"] = ("Automatisch suchen", "Check automatically"),
+        ["UpAutoDesc"] = ("Installiert wird nur, wenn du es willst.", "Nothing is installed unless you choose to."),
+        ["UpDaily"] = ("Täglich", "Daily"),
+        ["UpWeekly"] = ("Wöchentlich", "Weekly"),
+        ["UpMonthly"] = ("Monatlich", "Monthly"),
+        ["UpHint"] = ("Version {0} verfügbar", "Version {0} available"),
+        ["UpRestartHint"] = ("Virtueller Controller kurz weg", "Virtual controller briefly gone"),
+        ["UpInstalled"] = ("Installiert: {0}", "Installed: {0}"),
+        ["UpNotifyText"] = ("Klicke hier für Details.", "Click here for details."),
+        ["UpErrOffline"] = ("Keine Verbindung zu GitHub. Bitte prüfe deine Internetverbindung.", "No connection to GitHub. Please check your internet connection."),
+        ["UpErrLimit"] = ("GitHub nimmt gerade keine weiteren Anfragen an. Versuche es in einer Stunde noch einmal.",
+                          "GitHub isn't accepting more requests right now. Try again in an hour."),
+        ["UpErrAnswer"] = ("GitHub hat unerwartet geantwortet. Versuche es später noch einmal.", "GitHub sent an unexpected answer. Try again later."),
+        ["UpErrFolder"] = ("Die App kann sich in diesem Ordner nicht selbst ersetzen. Lade die neue Version herunter, beende die App und ersetze die alte Datei.",
+                           "The app can't replace itself in this folder. Download the new version, quit the app and replace the old file."),
+        ["UpErrSpace"] = ("Zu wenig freier Speicherplatz. Für das Update werden rund 300 MB gebraucht.", "Not enough free disk space. The update needs about 300 MB."),
+        ["UpErrVerify"] = ("Die geladene Datei entspricht nicht dem Original und wurde gelöscht. Deine bisherige Version läuft weiter.",
+                           "The downloaded file doesn't match the original and was deleted. Your current version keeps running."),
+        ["UpErrStart"] = ("Die neue Version startet nicht, vielleicht wegen eines Virenscanners. Deine bisherige Version läuft weiter.",
+                          "The new version doesn't start. Antivirus software may be blocking it. Your current version keeps running."),
+        ["UpErrSwap"] = ("Die neue Version ließ sich nicht einsetzen. Deine bisherige Version läuft weiter.",
+                         "The new version could not be put in place. Your current version keeps running."),
 
         // ---------------------------------------------------------------- Popup
         ["PopVisibleToGames"] = ("Für Spiele sichtbar", "Visible to games"),
@@ -207,6 +270,7 @@ internal static class Strings
 
         // ---------------------------------------------------------------- Tray
         ["TrayNone"] = ("K26K Controller Merger – kein Controller verbunden", "K26K Controller Merger – no controller connected"),
+        ["TrayPaused"] = ("K26K Controller Merger – alle Controller pausiert", "K26K Controller Merger – all controllers paused"),
         ["TrayOne"] = ("K26K Controller Merger – 1 Controller aktiv", "K26K Controller Merger – 1 controller active"),
         ["TraySome"] = ("K26K Controller Merger – {0} von {1} Controllern aktiv", "K26K Controller Merger – {0} of {1} controllers active"),
         ["TrayDriver"] = ("K26K Controller Merger – ViGEmBus nicht verfügbar", "K26K Controller Merger – ViGEmBus not available"),
@@ -312,6 +376,7 @@ internal static class Strings
 
         // ---------------------------------------------------------------- Engine
         ["EngSdlFailed"] = ("SDL konnte nicht gestartet werden: {0}", "SDL could not be started: {0}"),
-        ["EngSdlMissing"] = ("SDL3.dll fehlt neben der Anwendung.", "SDL3.dll is missing next to the application."),
+        ["EngSdlMissing"] = ("SDL3.dll ließ sich nicht laden. Beende die App und starte sie neu.",
+                             "SDL3.dll could not be loaded. Quit the app and start it again."),
     }.ToFrozenDictionary();
 }

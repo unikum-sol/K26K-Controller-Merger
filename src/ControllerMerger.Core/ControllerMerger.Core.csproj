@@ -1,7 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Reine Logik ohne Windows-/Treiber-Abhängigkeiten: Merge, Deadzone, Einstellungen. Voll unit-testbar. -->
+  <!-- Logik ohne Oberfläche, Treiber und Netzwerk: Merge, Deadzone, Einstellungen, Update-Entscheidungen und EXE-Tausch. Voll unit-testbar. -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <RootNamespace>ControllerMerger.Core</RootNamespace>
+    <!-- nur für die generierten P/Invoke-Aufrufe in Updates/ExeSwap.cs -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 </Project>

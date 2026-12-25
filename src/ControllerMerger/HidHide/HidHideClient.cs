@@ -185,24 +185,37 @@ internal sealed unsafe partial class HidHideClient : IDisposable
     // ------------------------------------------------------------------ Pfade
 
     /// <summary>
-    /// Wandelt einen normalen Pfad (C:\…) in die von HidHide erwartete DOS-Gerätenotation
-    /// (\Device\HarddiskVolume3\…). Gibt null zurück, wenn das nicht eindeutig geht (z. B. Netzlaufwerk) –
-    /// dann darf nichts versteckt werden, weil die App sich sonst selbst aussperren könnte.
+    /// Pfad einer Datei in der von HidHide erwarteten Gerätenotation (\Device\HarddiskVolume3\…), so wie der Treiber ihn
+    /// sieht: Verknüpfte Ordner und "subst"-Laufwerke sind aufgelöst. Gibt null zurück, wenn das nicht eindeutig geht
+    /// (z. B. Netzlaufwerk) – dann darf nichts versteckt werden, weil die App sich sonst selbst aussperren könnte.
     /// </summary>
     public static string? ToDosDevicePath(string path)
     {
+        string? device = ResolvedDevicePath(path) ?? DrivePath(path);
+        return device is null || !device.StartsWith(@"\Device\", StringComparison.OrdinalIgnoreCase) ||
+               device.StartsWith(@"\Device\LanmanRedirector", StringComparison.OrdinalIgnoreCase) ||
+               device.StartsWith(@"\Device\Mup", StringComparison.OrdinalIgnoreCase) ? null : device;
+    }
+
+    private static string? ResolvedDevicePath(string path)
+    {
+        using var file = CreateFileW(path, 0, FileShareRead | FileShareWrite | FileShareDelete, 0, OpenExisting, 0, 0);
+        if (file.IsInvalid) return null;
+        var buffer = new char[2048];
+        uint n;
+        fixed (char* p = buffer) n = GetFinalPathNameByHandleW(file, p, (uint)buffer.Length, VolumeNameNt);
+        return n == 0 || n >= buffer.Length ? null : new string(buffer, 0, (int)n);
+    }
+
+    /// <summary>Ersatzweg für Laufwerke, die ihren endgültigen Pfad nicht verraten: Laufwerksbuchstabe → Gerät.</summary>
+    private static string? DrivePath(string path)
+    {
         string full = Path.GetFullPath(path);
         if (full.Length < 3 || full[1] != ':' || full[2] != '\\') return null;
-        string drive = full[..2];
         var buffer = new char[1024];
         uint n;
-        fixed (char* p = buffer) n = QueryDosDeviceW(drive, p, (uint)buffer.Length);
-        if (n == 0) return null;
-        string target = new string(buffer, 0, (int)n).Split('\0')[0];
-        if (!target.StartsWith(@"\Device\", StringComparison.OrdinalIgnoreCase)) return null;
-        if (target.StartsWith(@"\Device\LanmanRedirector", StringComparison.OrdinalIgnoreCase) ||
-            target.StartsWith(@"\Device\Mup", StringComparison.OrdinalIgnoreCase)) return null;
-        return target + full[2..];
+        fixed (char* p = buffer) n = QueryDosDeviceW(full[..2], p, (uint)buffer.Length);
+        return n == 0 ? null : new string(buffer, 0, (int)n).Split('\0')[0] + full[2..];
     }
 
     public void Dispose() => _handle.Dispose();
@@ -210,8 +223,9 @@ internal sealed unsafe partial class HidHideClient : IDisposable
     // ------------------------------------------------------------------ Win32
 
     private const uint GenericRead = 0x80000000;
-    private const uint FileShareRead = 1, FileShareWrite = 2;
+    private const uint FileShareRead = 1, FileShareWrite = 2, FileShareDelete = 4;
     private const uint OpenExisting = 3;
+    private const uint VolumeNameNt = 2;
 
     [LibraryImport("kernel32.dll", StringMarshalling = StringMarshalling.Utf16, SetLastError = true)]
     private static partial SafeFileHandle CreateFileW(string name, uint access, uint share, nint security,
@@ -223,4 +237,7 @@ internal sealed unsafe partial class HidHideClient : IDisposable
 
     [LibraryImport("kernel32.dll", StringMarshalling = StringMarshalling.Utf16, SetLastError = true)]
     private static partial uint QueryDosDeviceW(string deviceName, char* targetPath, uint max);
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    private static partial uint GetFinalPathNameByHandleW(SafeFileHandle file, char* path, uint length, uint flags);
 }

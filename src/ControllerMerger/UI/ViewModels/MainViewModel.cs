@@ -1,12 +1,12 @@
 using System.Collections.ObjectModel;
 using System.Diagnostics;
-using System.Reflection;
 using System.Windows.Input;
 using ControllerMerger.Core;
 using ControllerMerger.Engine;
 using ControllerMerger.HidHide;
 using ControllerMerger.Services;
 using ControllerMerger.Setup;
+using ControllerMerger.Updates;
 
 namespace ControllerMerger.UI.ViewModels;
 
@@ -22,23 +22,18 @@ internal sealed class MainViewModel : ObservableObject
     private readonly IHideSource? _hide;
 
     public MainViewModel(SettingsStore store, Action openSettings, Action exit, Action? repairDriver = null,
-        IHideSource? hide = null)
+        IHideSource? hide = null, IUpdateSource? updates = null, Action? showUpdates = null)
     {
         _store = store;
         _hide = hide;
+        Updates = new UpdateViewModel(store, updates, showUpdates ?? openSettings);
         InstallHidHideCommand = new RelayCommand(() => _ = InstallHidHideAsync(), () => !_hideInstalling);
         RestartWindowsCommand = new RelayCommand(() =>
         {
             var answer = System.Windows.MessageBox.Show(Loc.T("HhRestartConfirm"), Loc.T("HhRestartButton"),
                 System.Windows.MessageBoxButton.OKCancel, System.Windows.MessageBoxImage.Warning,
                 System.Windows.MessageBoxResult.Cancel);
-            if (answer != System.Windows.MessageBoxResult.OK) return;
-            try
-            {
-                Services.Autostart.ResumeAfterReboot();
-                Process.Start(new ProcessStartInfo("shutdown.exe", "/r /t 0") { CreateNoWindow = true, UseShellExecute = false });
-            }
-            catch (Exception ex) { Log.Error("Neustart auslösen", ex); }
+            if (answer == System.Windows.MessageBoxResult.OK) WindowsRestart.Now();
         });
         OpenSettingsCommand = new RelayCommand(openSettings);
         ExitCommand = new RelayCommand(exit);
@@ -61,6 +56,8 @@ internal sealed class MainViewModel : ObservableObject
     public ICommand RepairDriverCommand { get; }
     public ICommand InstallHidHideCommand { get; }
     public ICommand RestartWindowsCommand { get; }
+
+    public UpdateViewModel Updates { get; }
 
     public ObservableCollection<PadViewModel> Pads { get; } = [];
 
@@ -151,9 +148,6 @@ internal sealed class MainViewModel : ObservableObject
 
     public string SdlVersionText => _snapshot.SdlVersion;
 
-    public string AppVersionText =>
-        Assembly.GetExecutingAssembly().GetName().Version is { } v ? Loc.F("Version", $"{v.Major}.{v.Minor}.{v.Build}") : "";
-
     public void Update(EngineSnapshot snapshot)
     {
         _snapshot = snapshot;
@@ -170,7 +164,9 @@ internal sealed class MainViewModel : ObservableObject
                 vm = new PadViewModel(p.Key, SetPadEnabled, SetPadHidden);
                 Pads.Add(vm);
             }
-            vm.Update(p, _hide?.Get(p.Key), HideStatus, S.HiddenDevices);
+            // Schalterstellung aus den Einstellungen, nicht aus der Momentaufnahme: Die ist bis zu 100 ms alt, und der
+            // Schalter würde direkt nach dem Klick kurz zurückspringen.
+            vm.Update(p, !S.DisabledDevices.Contains(p.Key), _hide?.Get(p.Key), HideStatus, S.HiddenDevices);
         }
         for (int i = 0; i < Pads.Count; i++) Pads[i].IsFirst = i == 0;
 
@@ -383,6 +379,7 @@ internal sealed class MainViewModel : ObservableObject
     private void OnLanguageChanged()
     {
         Update(_snapshot);
+        Updates.Refresh();
         Raise(string.Empty);
     }
 }

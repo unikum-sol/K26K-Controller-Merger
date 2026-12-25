@@ -17,12 +17,16 @@ internal static class IconFactory
     private const string Glyph = "";
     private static readonly FontFamily IconFont = new("Segoe Fluent Icons, Segoe MDL2 Assets");
 
-    public static System.Drawing.Icon CreateTrayIcon(TrayState state, bool lightTaskbar)
+    /// <summary>
+    /// Tray-Symbol in genau der benötigten Größe. Ein Symbol mit mehreren Größen würde .NET immer als 32-px-Variante
+    /// laden, und Windows müsste sie unscharf verkleinern.
+    /// </summary>
+    public static System.Drawing.Icon CreateTrayIcon(TrayState state, bool lightTaskbar, int size)
     {
         var (glyphColor, dot) = TrayColors(state, lightTaskbar);
-        var images = new[] { 16, 20, 24, 32, 40, 48 }.Select(size => RenderPng(size, dc => DrawTray(dc, size, state, glyphColor, dot)));
-        using var ms = new MemoryStream(BuildIco(images.ToList()));
-        return new System.Drawing.Icon(ms);
+        var image = RenderPng(size, dc => DrawTray(dc, size, state, glyphColor, dot));
+        using var ms = new MemoryStream(BuildIco([image]));
+        return new System.Drawing.Icon(ms, size, size);
     }
 
     /// <summary>Tray-Symbol als WPF-Bild (z. B. zur Erklärung im Einrichtungsassistenten).</summary>

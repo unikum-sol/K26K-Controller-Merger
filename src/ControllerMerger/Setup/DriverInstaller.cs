@@ -1,6 +1,5 @@
 using System.ComponentModel;
 using System.Diagnostics;
-using System.Net.Http;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using ControllerMerger.Interop;
@@ -48,42 +47,31 @@ internal static class DriverInstaller
     public const int ExitRebootInitiated = 1641;
     public const int ExitUserCancel = 1602;
 
+    private const long MaxInstallerBytes = 64 * 1024 * 1024;
+
     public static async Task<string> DownloadAsync(InstallerSpec spec, IProgress<double> progress, CancellationToken ct)
     {
         string dir = Path.Combine(Path.GetTempPath(), "K26KControllerMerger-Setup-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         string file = Path.Combine(dir, spec.FileName);
-
-        using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(5) };
-        http.DefaultRequestHeaders.UserAgent.ParseAdd("K26KControllerMerger-Setup/1.0");
-        using var response = await http.GetAsync(spec.DownloadUri, HttpCompletionOption.ResponseHeadersRead, ct);
-        response.EnsureSuccessStatusCode();
-
-        long total = response.Content.Headers.ContentLength ?? -1;
-        await using var source = await response.Content.ReadAsStreamAsync(ct);
-        await using var target = File.Create(file);
-        var buffer = new byte[81920];
-        long read = 0;
-        int n;
-        while ((n = await source.ReadAsync(buffer, ct)) > 0)
+        try
         {
-            await target.WriteAsync(buffer.AsMemory(0, n), ct);
-            read += n;
-            if (total > 0) progress.Report((double)read / total);
+            using var http = Downloader.CreateClient("K26KControllerMerger-Setup/1.0");
+            long bytes = await Downloader.ToFileAsync(http, spec.DownloadUri, file, MaxInstallerBytes, progress, ct);
+            Log.Info($"{spec.Name}-Installer geladen: {bytes} Bytes");
+            return file;
         }
-        progress.Report(1);
-        Log.Info($"{spec.Name}-Installer geladen: {read} Bytes");
-        return file;
+        catch (Exception)
+        {
+            Cleanup(file); // der Aufrufer kennt den Ordner bei einem Fehler nicht
+            throw;
+        }
     }
 
     /// <summary>Wirft <see cref="InstallerVerificationException"/>, wenn Hash oder Signatur nicht stimmen.</summary>
     public static void Verify(InstallerSpec spec, string path)
     {
-        string actual;
-        using (var stream = File.OpenRead(path))
-            actual = Convert.ToHexStringLower(SHA256.HashData(stream));
-        if (!string.Equals(actual, spec.Sha256, StringComparison.OrdinalIgnoreCase))
-            throw new InstallerVerificationException(UI.Loc.T("ErrHash"));
+        using (var stream = File.OpenRead(path)) VerifyHash(spec, stream);
 
         if (!Native.HasValidAuthenticodeSignature(path))
             throw new InstallerVerificationException(UI.Loc.T("ErrSignature"));
@@ -97,6 +85,13 @@ internal static class DriverInstaller
         Log.Info($"{spec.Name}-Installer verifiziert (SHA-256 + Authenticode).");
     }
 
+    private static void VerifyHash(InstallerSpec spec, Stream stream)
+    {
+        string actual = Convert.ToHexStringLower(SHA256.HashData(stream));
+        if (!string.Equals(actual, spec.Sha256, StringComparison.OrdinalIgnoreCase))
+            throw new InstallerVerificationException(UI.Loc.T("ErrHash"));
+    }
+
     /// <summary>
     /// Startet den Installer über UAC und wartet auf das Ende.
     /// </summary>
@@ -105,18 +100,24 @@ internal static class DriverInstaller
     public static async Task<int> RunElevatedAsync(InstallerSpec spec, string path, CancellationToken ct)
     {
         Process? process;
-        try
+        // Der Installer läuft mit Administratorrechten: Die Datei bleibt gesperrt, während ihre Prüfsumme noch einmal
+        // geprüft und sie gestartet wird – so kann sie niemand zwischen Prüfung und Start austauschen.
+        using (var locked = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
         {
-            process = Process.Start(new ProcessStartInfo(path)
+            VerifyHash(spec, locked);
+            try
             {
-                UseShellExecute = true,
-                Verb = "runas",
-                WorkingDirectory = Path.GetDirectoryName(path)!,
-            });
-        }
-        catch (Win32Exception ex) when (ex.NativeErrorCode == 1223) // ERROR_CANCELLED
-        {
-            throw new SetupCancelledException(UI.Loc.T("ErrUacDenied"));
+                process = Process.Start(new ProcessStartInfo(path)
+                {
+                    UseShellExecute = true,
+                    Verb = "runas",
+                    WorkingDirectory = Path.GetDirectoryName(path)!,
+                });
+            }
+            catch (Win32Exception ex) when (ex.NativeErrorCode == 1223) // ERROR_CANCELLED
+            {
+                throw new SetupCancelledException(UI.Loc.T("ErrUacDenied"));
+            }
         }
 
         if (process is null) throw new InvalidOperationException("Installer konnte nicht gestartet werden.");

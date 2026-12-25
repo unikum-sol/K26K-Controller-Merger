@@ -116,6 +116,29 @@
     <Setter Property="TextElement.Foreground" Value="{DynamicResource Brush.TextSecondary}" />
   </Style>
 
+  <!-- Symbolkachel für den Update-Zustand (DataContext: UpdateViewModel) – Symbol und Farbe wechseln gemeinsam -->
+  <Style x:Key="IconTile.Update" TargetType="Border" BasedOn="{StaticResource IconTile}">
+    <Style.Triggers>
+      <DataTrigger Binding="{Binding Kind}" Value="Neutral">
+        <Setter Property="Background" Value="{DynamicResource Brush.SurfaceSubtle}" />
+        <Setter Property="TextElement.Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+      </DataTrigger>
+      <DataTrigger Binding="{Binding Kind}" Value="Success">
+        <Setter Property="Background" Value="{DynamicResource Brush.SuccessSubtle}" />
+        <Setter Property="TextElement.Foreground" Value="{DynamicResource Brush.Success}" />
+      </DataTrigger>
+      <DataTrigger Binding="{Binding Kind}" Value="Warning">
+        <Setter Property="Background" Value="{DynamicResource Brush.WarningSubtle}" />
+        <Setter Property="TextElement.Foreground" Value="{DynamicResource Brush.Warning}" />
+      </DataTrigger>
+    </Style.Triggers>
+  </Style>
+  <!-- Symbol in einer Kachel: übernimmt deren Farbe -->
+  <Style x:Key="Icon.InTile" TargetType="TextBlock" BasedOn="{StaticResource Icon}">
+    <Setter Property="Foreground"
+            Value="{Binding (TextElement.Foreground), RelativeSource={RelativeSource AncestorType=Border}}" />
+  </Style>
+
   <!-- Monogramm-Kachel je Controller-Familie (PS, XB, NS …). Größe kommt vom ContentControl. -->
   <DataTemplate x:Key="PadTile">
     <Border x:Name="tile" CornerRadius="9" Background="{DynamicResource Brush.SurfaceSubtle}" SnapsToDevicePixels="True">
@@ -371,8 +394,9 @@
     <Setter Property="Margin" Value="2,7,12,0" />
   </Style>
 
-  <!-- Kleiner Lade-Spinner (Kreisbogen), dreht sich, sobald er sichtbar ist -->
+  <!-- Kleiner Lade-Spinner (Kreisbogen), dreht sich, sobald er sichtbar ist (außer Windows-Animationen sind aus) -->
   <Style x:Key="Spinner" TargetType="Path">
+    <Setter Property="ui:Ui.Animate" Value="{DynamicResource {x:Static SystemParameters.ClientAreaAnimationKey}}" />
     <Setter Property="Width" Value="14" />
     <Setter Property="Height" Value="14" />
     <Setter Property="Stretch" Value="None" />
@@ -387,19 +411,23 @@
       </Setter.Value>
     </Setter>
     <Style.Triggers>
-      <Trigger Property="IsVisible" Value="True">
-        <Trigger.EnterActions>
+      <MultiTrigger>
+        <MultiTrigger.Conditions>
+          <Condition Property="IsVisible" Value="True" />
+          <Condition Property="ui:Ui.Animate" Value="True" />
+        </MultiTrigger.Conditions>
+        <MultiTrigger.EnterActions>
           <BeginStoryboard x:Name="spin">
             <Storyboard RepeatBehavior="Forever">
               <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(RotateTransform.Angle)"
-                               From="0" To="360" Duration="0:0:0.9" />
+                               From="0" To="360" Duration="0:0:2" />
             </Storyboard>
           </BeginStoryboard>
-        </Trigger.EnterActions>
-        <Trigger.ExitActions>
+        </MultiTrigger.EnterActions>
+        <MultiTrigger.ExitActions>
           <StopStoryboard BeginStoryboardName="spin" />
-        </Trigger.ExitActions>
-      </Trigger>
+        </MultiTrigger.ExitActions>
+      </MultiTrigger>
     </Style.Triggers>
   </Style>
 
@@ -495,11 +523,12 @@
     <Setter Property="FontSize" Value="13" />
     <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
     <Setter Property="MinWidth" Value="84" />
+    <Setter Property="Padding" Value="14,5" />
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="RadioButton">
           <Border x:Name="bd" Background="Transparent" BorderBrush="Transparent" BorderThickness="1"
-                  CornerRadius="6" Padding="14,5" SnapsToDevicePixels="True">
+                  CornerRadius="6" Padding="{TemplateBinding Padding}" SnapsToDevicePixels="True">
             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
           </Border>
           <ControlTemplate.Triggers>
@@ -584,7 +613,10 @@
   </Style>
 
   <!-- ============================================================ Fortschritt -->
+  <!-- Ohne bekannten Fortschritt läuft ein kurzes Stück durch. Sind die Windows-Animationen aus, steht es in der Mitte:
+       links sähe es nach "gerade begonnen" aus, über die ganze Breite nach "fertig". -->
   <Style TargetType="ProgressBar">
+    <Setter Property="ui:Ui.Animate" Value="{DynamicResource {x:Static SystemParameters.ClientAreaAnimationKey}}" />
     <Setter Property="Height" Value="4" />
     <Setter Property="Foreground" Value="{DynamicResource Brush.Accent}" />
     <Setter Property="Background" Value="{DynamicResource Brush.Track}" />
@@ -594,10 +626,10 @@
           <Border CornerRadius="2" Background="{TemplateBinding Background}" ClipToBounds="True">
             <Grid x:Name="PART_Track">
               <Border x:Name="PART_Indicator" HorizontalAlignment="Left" CornerRadius="2" Background="{TemplateBinding Foreground}" />
-              <Border x:Name="runner" Width="90" HorizontalAlignment="Left" CornerRadius="2"
+              <Border x:Name="runner" Width="90" HorizontalAlignment="Center" CornerRadius="2"
                       Background="{TemplateBinding Foreground}" Visibility="Collapsed">
                 <Border.RenderTransform>
-                  <TranslateTransform x:Name="runnerShift" X="-90" />
+                  <TranslateTransform x:Name="runnerShift" />
                 </Border.RenderTransform>
               </Border>
             </Grid>
@@ -606,22 +638,29 @@
             <Trigger Property="IsIndeterminate" Value="True">
               <Setter TargetName="PART_Indicator" Property="Visibility" Value="Collapsed" />
               <Setter TargetName="runner" Property="Visibility" Value="Visible" />
-              <Trigger.EnterActions>
+            </Trigger>
+            <MultiTrigger>
+              <MultiTrigger.Conditions>
+                <Condition Property="IsIndeterminate" Value="True" />
+                <Condition Property="ui:Ui.Animate" Value="True" />
+              </MultiTrigger.Conditions>
+              <Setter TargetName="runner" Property="HorizontalAlignment" Value="Left" />
+              <MultiTrigger.EnterActions>
                 <BeginStoryboard x:Name="run">
                   <Storyboard RepeatBehavior="Forever">
                     <DoubleAnimation Storyboard.TargetName="runnerShift" Storyboard.TargetProperty="X"
-                                     From="-90" To="520" Duration="0:0:1.4">
+                                     From="-90" To="600" Duration="0:0:2.4">
                       <DoubleAnimation.EasingFunction>
                         <SineEase EasingMode="EaseInOut" />
                       </DoubleAnimation.EasingFunction>
                     </DoubleAnimation>
                   </Storyboard>
                 </BeginStoryboard>
-              </Trigger.EnterActions>
-              <Trigger.ExitActions>
+              </MultiTrigger.EnterActions>
+              <MultiTrigger.ExitActions>
                 <StopStoryboard BeginStoryboardName="run" />
-              </Trigger.ExitActions>
-            </Trigger>
+              </MultiTrigger.ExitActions>
+            </MultiTrigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
       </Setter.Value>

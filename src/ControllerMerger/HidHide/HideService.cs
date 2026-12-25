@@ -43,6 +43,16 @@ internal sealed class HideService : IHideSource, IDisposable
     private static readonly TimeSpan OpenTimeout = TimeSpan.FromSeconds(1);
     private const int DebounceMs = 150;
     private const int RetryMs = 3000;
+    private const int ProblemRetryMs = 10_000;
+
+    /// <summary>
+    /// So oft wird nach einer Änderung erneut nachgesehen, solange ein XInput-Controller noch nicht zugeordnet ist:
+    /// Beim Verbinden blinkt die Spieler-LED kurz, und sein HID-Gerät erscheint manchmal erst Sekunden später.
+    /// </summary>
+    private const int MaxFollowUps = 5;
+
+    private const int TakeoverRetryMs = 500;
+    private const int TakeoverMaxMs = 10_000;
 
     private readonly object _gate = new();
     private readonly object _applyGate = new();
@@ -56,12 +66,24 @@ internal sealed class HideService : IHideSource, IDisposable
     private EngineSnapshot _snapshot = EngineSnapshot.Initial;
     private bool _padsDirty = true;
     private bool _refresh = true;
+    private bool _suspended;
     private string[] _userHidden = [];
 
     // Nur Worker:
     private Dictionary<string, string?> _resolved = new();
     private HashSet<string> _resolvedSafe = new(StringComparer.OrdinalIgnoreCase);
     private HashSet<string> _neverBlock = new(StringComparer.OrdinalIgnoreCase);
+    private Dictionary<string, IReadOnlyList<string>> _companions = new(StringComparer.OrdinalIgnoreCase);
+    private int _followUps;
+    private int _failures;
+
+    /// <summary>
+    /// Aus der letzten Sitzung sind noch Controller versteckt (nach einem Update oder Absturz). Sie bleiben es, bis der
+    /// eigene virtuelle Controller bereit ist und alle zugeordnet sind: Wären sie dazwischen kurz sichtbar, würden Spiele
+    /// und Steam sie öffnen und bis zu ihrem Neustart behalten.
+    /// </summary>
+    private bool _takeover;
+    private long _takeoverUntil;
 
     // Ausgänge
     private volatile FrozenDictionary<string, PadHideInfo> _pads = FrozenDictionary<string, PadHideInfo>.Empty;
@@ -75,7 +97,8 @@ internal sealed class HideService : IHideSource, IDisposable
         _journalPath = Path.Combine(Log.Directory, "hidhide.json");
         _journal = Journal.Load(_journalPath);
         if (!_journal.IsEmpty)
-            Log.Warn($"HidHide: Einträge aus letzter Sitzung gefunden ({_journal.Blacklist.Count} Geräte) – werden abgeglichen.");
+            Log.Info($"HidHide: Einträge aus letzter Sitzung gefunden ({_journal.Blacklist.Count} Geräte) – werden übernommen.");
+        _takeover = _journal.Blacklist.Count > 0;
         _thread = new Thread(Run) { Name = "ControllerMerger.HidHide", IsBackground = true };
     }
 
@@ -83,24 +106,56 @@ internal sealed class HideService : IHideSource, IDisposable
     public string? ProblemKey => _problemKey;
     public PadHideInfo? Get(string padKey) => _pads.GetValueOrDefault(padKey);
 
-    public void Start() => _thread.Start();
+    public void Start()
+    {
+        _takeoverUntil = Environment.TickCount64 + TakeoverMaxMs;
+        _thread.Start();
+        Signal();
+    }
 
     public void UpdatePads(EngineSnapshot snapshot)
     {
         lock (_gate) { _snapshot = snapshot; _padsDirty = true; }
-        _wake.Set();
+        Signal();
     }
 
     public void UpdateSettings(AppSettings settings)
     {
-        lock (_gate) _userHidden = settings.HiddenDevices.ToArray();
-        _wake.Set();
+        var hidden = settings.HiddenDevices.ToArray();
+        lock (_gate)
+        {
+            // Kommt bei jeder Einstellungsänderung (auch bei jeder Slider-Bewegung) – nur echte Änderungen zählen.
+            if (_userHidden.SequenceEqual(hidden, StringComparer.OrdinalIgnoreCase)) return;
+            _userHidden = hidden;
+        }
+        Signal();
+    }
+
+    /// <summary>
+    /// Windows-Sitzung inaktiv (schneller Benutzerwechsel): nichts verstecken, damit Programme des anderen Benutzers
+    /// – auch dessen eigene Instanz dieser App – die Controller sehen.
+    /// </summary>
+    public void SetSuspended(bool suspended)
+    {
+        lock (_gate)
+        {
+            if (_suspended == suspended) return;
+            _suspended = suspended;
+        }
+        Signal();
     }
 
     public void Refresh()
     {
         lock (_gate) _refresh = true;
-        _wake.Set();
+        Signal();
+    }
+
+    private void Signal()
+    {
+        // Beim Beenden kann die Engine noch eine letzte Statusänderung melden.
+        try { _wake.Set(); }
+        catch (ObjectDisposedException) { }
     }
 
     // ------------------------------------------------------------------ Worker
@@ -109,57 +164,83 @@ internal sealed class HideService : IHideSource, IDisposable
     {
         while (!_stop)
         {
-            bool woken = _wake.WaitOne(_status == HidHideStatus.Busy ? RetryMs : Timeout.Infinite);
+            bool woken = _wake.WaitOne(NextWaitMs());
             if (_stop) break;
             if (woken) Thread.Sleep(DebounceMs); // schnelle Klickfolgen zu einer Sitzung zusammenfassen
-            try { Reconcile(); }
-            catch (Exception ex) { Log.Error("HidHide-Abgleich", ex); }
+            try
+            {
+                Reconcile();
+                _failures = 0;
+            }
+            catch (Exception ex)
+            {
+                Log.Error("HidHide-Abgleich", ex);
+                if (++_failures <= MaxFollowUps) _followUps = Math.Max(_followUps, 1);
+            }
         }
     }
+
+    /// <summary>Belegt oder noch nicht alles zugeordnet: bald wieder. Bekanntes Problem: gelegentlich. Sonst nur bei Änderungen.</summary>
+    private int NextWaitMs() =>
+        _takeover ? TakeoverRetryMs
+        : _status == HidHideStatus.Busy || _followUps > 0 ? RetryMs
+        : _problemKey is not null ? ProblemRetryMs
+        : Timeout.Infinite;
 
     private void Reconcile()
     {
         EngineSnapshot snapshot;
-        bool padsDirty, refresh;
+        bool padsDirty, refresh, suspended;
         string[] userHidden;
         lock (_gate)
         {
             snapshot = _snapshot;
             padsDirty = _padsDirty;
             refresh = _refresh;
+            suspended = _suspended;
             userHidden = _userHidden;
             _padsDirty = false;
             _refresh = false;
         }
 
-        if (padsDirty) ResolvePads(snapshot);
+        if (padsDirty || _takeover || _followUps > 0)
+        {
+            if (padsDirty) _followUps = MaxFollowUps;
+            else if (!_takeover) _followUps--;
+            bool resolved = ResolvePads(snapshot);
+            // Alles zugeordnet: nach einer Änderung noch genau einmal nachsehen (spät erscheinende HID-Geräte).
+            if (resolved) _followUps = padsDirty || _takeover ? 1 : 0;
 
-        var desired = HidePlanner.Desired(userHidden, _resolvedSafe, _neverBlock);
+            if (_takeover && (snapshot.VirtualSlot < 0 || !resolved) && Environment.TickCount64 < _takeoverUntil) return;
+            _takeover = false;
+        }
+
+        var desired = HidePlanner.Desired(suspended ? [] : userHidden, _resolvedSafe, _neverBlock, _companions);
         bool needsDriver = desired.Count > 0 || !_journal.IsEmpty || refresh ||
+                           _status == HidHideStatus.Busy || _problemKey is not null ||
                            userHidden.Length > 0 && _status != HidHideStatus.Ready;
         if (needsDriver)
         {
             lock (_applyGate)
             {
+                if (_stop) return; // inzwischen beendet und alles zurückgesetzt – nichts mehr neu verstecken
                 using var client = HidHideClient.Open(OpenTimeout, out var status);
+                if (status == HidHideStatus.Busy && _status != HidHideStatus.Busy)
+                    Log.Warn("HidHide ist gerade belegt – neuer Versuch folgt.");
                 _status = status;
-                if (client is null)
-                {
-                    _problemKey = status == HidHideStatus.Busy ? "HhProblemBusy" : null;
-                    if (status == HidHideStatus.Busy) Log.Warn("HidHide ist gerade belegt – neuer Versuch folgt.");
-                }
-                else
-                {
-                    _problemKey = null;
-                    Apply(client, desired);
-                }
+                // Erst am Ende zuweisen: Die Oberfläche liest den Wert jederzeit und soll beim Nachprüfen nicht flackern.
+                _problemKey = client is not null ? Apply(client, desired)
+                    : status == HidHideStatus.Busy ? "HhProblemBusy" : null;
             }
         }
         Publish(snapshot);
     }
 
-    /// <summary>Ordnet jedem verbundenen Controller seine Geräte-ID zu und bestimmt, was nie gesperrt werden darf.</summary>
-    private void ResolvePads(EngineSnapshot snapshot)
+    /// <summary>
+    /// Ordnet jedem verbundenen Controller seine Geräte-ID zu und bestimmt, was nie gesperrt werden darf.
+    /// </summary>
+    /// <returns>true, wenn jeder XInput-Controller zugeordnet werden konnte.</returns>
+    private bool ResolvePads(EngineSnapshot snapshot)
     {
         var resolved = new Dictionary<string, string?>();
         var never = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -176,7 +257,10 @@ internal sealed class HideService : IHideSource, IDisposable
         // ViGEm-Geräte mit unklarem Slot könnten unserer sein → ebenfalls nie sperren.
         var self = xusb.Where(d => d.IsViGEm && d.Slot >= 0 && d.Slot == snapshot.VirtualSlot).ToList();
         foreach (var d in xusb.Where(d => d.IsViGEm && (d.Slot < 0 || d.Slot == snapshot.VirtualSlot)))
+        {
             never.Add(d.InstanceId);
+            never.UnionWith(d.HidIds);
+        }
         // Ohne sicher erkannten eigenen Controller wird kein XInput-Gerät zugeordnet (fail-closed).
         bool xinputReliable = snapshot.VirtualSlot >= 0 && self.Count == 1;
 
@@ -205,15 +289,22 @@ internal sealed class HideService : IHideSource, IDisposable
                      .GroupBy(kv => kv.Value!, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1).ToList())
             foreach (var kv in dup) resolved[kv.Key] = null;
 
+        var companions = new Dictionary<string, IReadOnlyList<string>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var d in xusb) companions[d.InstanceId] = d.HidIds;
+
         _resolved = resolved;
         _neverBlock = never;
+        _companions = companions;
         _resolvedSafe = new HashSet<string>(resolved.Values.OfType<string>(), StringComparer.OrdinalIgnoreCase);
+        return snapshot.Pads.All(p => !p.IsXInput || resolved.GetValueOrDefault(p.Key) is not null);
     }
 
     /// <summary>Wendet den Soll-Zustand in einer offenen HidHide-Sitzung an (Reihenfolge ist sicherheitsrelevant).</summary>
-    private void Apply(HidHideClient client, HashSet<string> desired)
+    /// <returns>Lokalisierungsschlüssel des Problems, das das Verstecken verhindert, sonst null.</returns>
+    private string? Apply(HidHideClient client, HashSet<string> desired)
     {
         bool hide = desired.Count > 0;
+        string? problem = null;
 
         // 1) Erst die eigene EXE freigeben – sonst sperrt sich die App selbst aus.
         if (hide)
@@ -221,8 +312,9 @@ internal sealed class HideService : IHideSource, IDisposable
             string? dosPath = Environment.ProcessPath is { } exe ? HidHideClient.ToDosDevicePath(exe) : null;
             if (dosPath is null)
             {
-                _problemKey = "HhProblemPath";
-                Log.Warn("HidHide: Programmpfad lässt sich nicht freigeben (z. B. Netzlaufwerk) – nichts wird versteckt.");
+                problem = "HhProblemPath";
+                if (_problemKey != problem)
+                    Log.Warn("HidHide: Programmpfad lässt sich nicht freigeben (z. B. Netzlaufwerk) – nichts wird versteckt.");
                 hide = false;
                 desired.Clear();
             }
@@ -234,8 +326,9 @@ internal sealed class HideService : IHideSource, IDisposable
                 {
                     if (listed)
                     {
-                        _problemKey = "HhProblemBlocked";
-                        Log.Warn("HidHide: Die App steht in der (invertierten) Sperrliste für Programme – nichts wird versteckt.");
+                        problem = "HhProblemBlocked";
+                        if (_problemKey != problem)
+                            Log.Warn("HidHide: Die App steht in der (invertierten) Sperrliste für Programme – nichts wird versteckt.");
                         hide = false;
                         desired.Clear();
                     }
@@ -298,6 +391,7 @@ internal sealed class HideService : IHideSource, IDisposable
                 _journal.Save(_journalPath);
             }
         }
+        return problem;
     }
 
     private void Publish(EngineSnapshot snapshot)
@@ -316,15 +410,26 @@ internal sealed class HideService : IHideSource, IDisposable
 
     // ------------------------------------------------------------------ Beenden
 
+    private void StopWorker()
+    {
+        _stop = true;
+        Signal();
+        if (_thread.IsAlive) _thread.Join(1500);
+    }
+
+    /// <summary>
+    /// Beenden für ein Update: Versteckte Controller bleiben versteckt, die neue Version übernimmt sie über das Journal
+    /// (siehe <see cref="_takeover"/>).
+    /// </summary>
+    public void HandOver() => StopWorker();
+
     /// <summary>
     /// Macht alle von der App versteckten Controller wieder sichtbar (Beenden, Abmelden, Herunterfahren).
     /// Zeitlich begrenzt; was nicht klappt, räumt der nächste Start über das Journal auf.
     /// </summary>
     public void RestoreAll()
     {
-        _stop = true;
-        _wake.Set();
-        if (_thread.IsAlive) _thread.Join(1500);
+        StopWorker();
         if (_journal.IsEmpty) return;
         try
         {

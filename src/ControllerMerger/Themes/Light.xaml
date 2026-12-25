@@ -42,7 +42,7 @@
   <SolidColorBrush x:Key="Brush.Footer" Color="#EBEDF0" />
   <SolidColorBrush x:Key="Brush.Focus" Color="#2F62E9" />
   <SolidColorBrush x:Key="Brush.SegmentSelected" Color="#FFFFFF" />
-  <SolidColorBrush x:Key="Brush.SegmentStroke" Color="#C9CED6" />
+  <SolidColorBrush x:Key="Brush.SegmentStroke" Color="#6B7280" />
   <SolidColorBrush x:Key="Brush.NavSelected" Color="#E6ECFB" />
 
   <SolidColorBrush x:Key="Brush.CaptionHover" Color="#E8EAEE" />

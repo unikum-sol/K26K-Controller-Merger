@@ -60,7 +60,7 @@ internal static class DriverCheck
                 StringComparison.OrdinalIgnoreCase).Replace(@"\??\", "");
             if (!Path.IsPathRooted(path))
                 path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), path);
-            if (!File.Exists(path)) return "unbekannt";
+            if (!File.Exists(path)) return UI.Loc.T("DrvUnknown");
 
             var info = FileVersionInfo.GetVersionInfo(path);
             return $"{info.FileMajorPart}.{info.FileMinorPart}.{info.FileBuildPart}";

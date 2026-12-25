@@ -7,6 +7,8 @@
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <AssemblyName>K26KControllerMerger</AssemblyName>
     <RootNamespace>ControllerMerger</RootNamespace>
+    <!-- Name in Task-Manager, Autostart-Liste und Windows-Meldungen -->
+    <AssemblyTitle>K26K Controller Merger</AssemblyTitle>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon Condition="Exists('Assets\AppIcon.ico')">Assets\AppIcon.ico</ApplicationIcon>
@@ -41,6 +43,14 @@
 
   <ItemGroup>
     <Using Include="System.IO" />
+  </ItemGroup>
+
+  <!-- Nur für Tests der Update-Funktion gegen einen lokalen Server (siehe docs/RELEASING.md). Releases kennen nur GitHub. -->
+  <PropertyGroup Condition="'$(UpdateTestServer)' != ''">
+    <DefineConstants>$(DefineConstants);UPDATE_TEST_SERVER</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(UpdateTestServer)' != ''">
+    <AssemblyMetadata Include="UpdateTestServer" Value="$(UpdateTestServer)" />
   </ItemGroup>
 
 </Project>

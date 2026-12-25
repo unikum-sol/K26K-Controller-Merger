@@ -87,11 +87,10 @@ public sealed class PadViewModel(string key, Action<string, bool> setEnabled, Ac
 
     public bool HasPopupTag => !IsEnabled || IsHidden;
 
-
     /// <summary>Detailzeile für pausierte Controller: "Pausiert · PlayStation · …".</summary>
     public string PausedDetail => Loc.T("Paused") + " · " + Detail;
 
-    public void Update(PadSnapshot p, PadHideInfo? hide, HidHideStatus hideStatus, IReadOnlyCollection<string> hidden)
+    public void Update(PadSnapshot p, bool enabled, PadHideInfo? hide, HidHideStatus hideStatus, IReadOnlyCollection<string> hidden)
     {
         Name = p.Name;
         Family = PadNames.Family(p.Kind);
@@ -125,14 +124,14 @@ public sealed class PadViewModel(string key, Action<string, bool> setEnabled, Ac
         }
         ShowHideSwitch = CanHide;
         ShowNotHideable = hideStatus == HidHideStatus.Ready && hide is not null && hide.InstanceId is null;
-        Raise(nameof(PopupTag));
-        Raise(nameof(HasPopupTag));
 
-        if (_isEnabled != p.Enabled)
+        if (_isEnabled != enabled)
         {
-            _isEnabled = p.Enabled;
+            _isEnabled = enabled;
             Raise(nameof(IsEnabled));
             Raise(nameof(StateText));
         }
+        Raise(nameof(PopupTag));
+        Raise(nameof(HasPopupTag));
     }
 }

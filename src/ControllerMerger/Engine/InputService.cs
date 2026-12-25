@@ -26,6 +26,11 @@ public sealed class InputService : IDisposable
     private const long RumbleRefreshMs = 1000;
     private const long ReconnectIntervalMs = 2000;
     private const long SlotProbeIntervalMs = 100;
+    /// <summary>Windows kann XInput-Slots neu vergeben, etwa nach dem Aufwachen aus dem Energiesparmodus.</summary>
+    private const long SlotRecheckIntervalMs = 1000;
+    private const long ErrorLogIntervalMs = 10_000;
+    /// <summary>Solange die Windows-Sitzung inaktiv ist, genügt ein sehr langsamer Takt (nur Hotplug-Events).</summary>
+    private const int SuspendedIntervalMs = 100;
     /// <summary>Spätestens alle 500 ms den Zustand erneut senden (hält den Report frisch, kostet fast nichts).</summary>
     private const long KeepAliveMs = 500;
 
@@ -36,6 +41,7 @@ public sealed class InputService : IDisposable
     private volatile MergeOptions _merge = MergeOptions.Default;
     private volatile int _intervalMs = 4;
     private volatile bool _rumbleEnabled = true;
+    private volatile bool _suspended;
     private volatile FrozenSet<string> _disabled = FrozenSet<string>.Empty;
 
     // Rumble-Mailbox: Treiber-Thread schreibt, Input-Thread liest. (large << 8 | small) + Sequenznummer.
@@ -53,6 +59,8 @@ public sealed class InputService : IDisposable
     private string? _message;
     private string _sdlVersion = "–";
     private bool _sdlReady;
+    /// <summary>Gesetzt, wenn SDL nicht starten konnte. Dieser Fehler bleibt, auch wenn der virtuelle Controller neu verbindet.</summary>
+    private string? _sdlError;
     private int _virtualSlot = -1;
     private GamepadState _lastSent;
     private GamepadState _lastOutput;
@@ -90,6 +98,13 @@ public sealed class InputService : IDisposable
         Interlocked.Increment(ref _rumbleSeq); // Rumble ggf. sofort stoppen/anwenden
     }
 
+    /// <summary>
+    /// Pausiert die Engine, solange die Windows-Sitzung inaktiv ist (schneller Benutzerwechsel): Der virtuelle Controller
+    /// wird entfernt und danach neu verbunden. Sonst würden zwei Instanzen in zwei Sitzungen den virtuellen Controller
+    /// der jeweils anderen einlesen – gedrückte Tasten blieben hängen.
+    /// </summary>
+    public void SetSuspended(bool suspended) => _suspended = suspended;
+
     // ------------------------------------------------------------------ Thread
 
     private void Run()
@@ -113,26 +128,40 @@ public sealed class InputService : IDisposable
             int ticks = 0, seenRumbleSeq = -1;
             long rateWindowStart = clock.ElapsedTicks;
             double rate = 0;
-            bool rateLogged = false;
+            bool rateLogged = false, wasSuspended = false;
+            long lastErrorLog = -ErrorLogIntervalMs;
+            int suppressedErrors = 0;
 
             while (!_stop)
             {
                 long nowMs = clock.ElapsedMilliseconds;
+                bool suspended = _suspended;
 
                 try
                 {
+                    // 0) Windows-Sitzung wurde inaktiv oder wieder aktiv.
+                    if (suspended != wasSuspended)
+                    {
+                        wasSuspended = suspended;
+                        if (suspended) Suspend();
+                        else lastReconnect = nowMs - ReconnectIntervalMs; // sofort neu verbinden
+                    }
+
                     // 1) Treiber verloren? → periodisch neu verbinden.
-                    if (!_virtual.IsConnected && nowMs - lastReconnect >= ReconnectIntervalMs)
+                    if (!suspended && !_virtual.IsConnected && nowMs - lastReconnect >= ReconnectIntervalMs)
                     {
                         lastReconnect = nowMs;
                         ConnectVirtual(clock);
                     }
 
-                    // 2) XInput-Slot des virtuellen Pads nachladen, solange unbekannt.
-                    if (_virtual.IsConnected && _virtualSlot < 0 && nowMs - lastSlotProbe >= SlotProbeIntervalMs)
+                    // 2) XInput-Slot des virtuellen Pads nachladen, solange er unbekannt ist, und regelmäßig nachprüfen.
+                    //    Eine Änderung unbemerkt zu lassen hieße, die eigene Ausgabe wieder einzulesen.
+                    if (_virtual.IsConnected &&
+                        nowMs - lastSlotProbe >= (_virtualSlot < 0 ? SlotProbeIntervalMs : SlotRecheckIntervalMs))
                     {
                         lastSlotProbe = nowMs;
-                        UpdateVirtualSlot(_virtual.TryGetUserIndex());
+                        int slot = _virtual.TryGetUserIndex();
+                        if (slot >= 0) UpdateVirtualSlot(slot);
                     }
 
                     if (_sdlReady)
@@ -140,7 +169,10 @@ public sealed class InputService : IDisposable
                         // 3) SDL aktualisieren + Hotplug.
                         Sdl.SDL_UpdateGamepads();
                         PumpEvents();
+                    }
 
+                    if (_sdlReady && !suspended)
+                    {
                         // 4) Lesen + Mergen.
                         var disabled = _disabled;
                         int count = 0;
@@ -189,8 +221,14 @@ public sealed class InputService : IDisposable
                 }
                 catch (Exception ex)
                 {
-                    // Ein einzelner fehlerhafter Tick darf die Engine nie beenden.
-                    Log.Error("Fehler im Input-Tick", ex);
+                    // Ein fehlerhafter Tick darf die Engine nie beenden – und ein dauerhafter Fehler nicht das Log fluten.
+                    if (nowMs - lastErrorLog >= ErrorLogIntervalMs)
+                    {
+                        Log.Error(suppressedErrors > 0 ? $"Fehler im Input-Tick (dazu {suppressedErrors} weitere)" : "Fehler im Input-Tick", ex);
+                        lastErrorLog = nowMs;
+                        suppressedErrors = 0;
+                    }
+                    else suppressedErrors++;
                 }
 
                 // 8) Messung + Snapshot für die UI.
@@ -214,7 +252,7 @@ public sealed class InputService : IDisposable
                 }
 
                 // 9) Bis zum nächsten Tick warten (driftfrei über absolute Deadline).
-                long period = _intervalMs * freq / 1000;
+                long period = (suspended ? SuspendedIntervalMs : _intervalMs) * freq / 1000;
                 next += period;
                 long remaining = next - clock.ElapsedTicks;
                 if (remaining <= 0)
@@ -271,8 +309,8 @@ public sealed class InputService : IDisposable
                 Thread.Sleep(20);
             UpdateVirtualSlot(slot);
 
-            if (_state is not EngineState.Error) _state = EngineState.Running;
-            _message = slot < 0 ? "Warte auf XInput-Slot des virtuellen Controllers …" : null;
+            _state = _sdlError is null ? EngineState.Running : EngineState.Error;
+            _message = _sdlError ?? (slot < 0 ? "Warte auf XInput-Slot des virtuellen Controllers …" : null);
         }
         catch (VigemBusNotFoundException)
         {
@@ -293,12 +331,35 @@ public sealed class InputService : IDisposable
         }
     }
 
+    private void Suspend()
+    {
+        DisconnectVirtual();
+        ApplyRumble(0);
+        _lastOutput = GamepadState.Neutral;
+        if (_sdlError is null)
+        {
+            _state = EngineState.Starting;
+            _message = null;
+        }
+        Log.Info("Windows-Sitzung inaktiv – virtueller Controller entfernt, bis sie wieder aktiv ist.");
+    }
+
     private void SetDriverMissing(string message)
+    {
+        // Der Neuversuch läuft alle 2 s – nur Änderungen protokollieren.
+        if (_state != EngineState.DriverMissing || _message != message) Log.Warn(message);
+        DisconnectVirtual();
+        _state = EngineState.DriverMissing;
+        _message = message;
+    }
+
+    private void DisconnectVirtual()
     {
         _virtual.Dispose();
         UpdateVirtualSlot(-1);
-        _state = EngineState.DriverMissing;
-        _message = message;
+        // Das Spiel kann die Vibration jetzt nicht mehr abschalten – sonst brummen die Controller endlos weiter.
+        Volatile.Write(ref _rumbleValue, 0);
+        Interlocked.Increment(ref _rumbleSeq);
     }
 
     private void OnVirtualLost(Exception ex)
@@ -342,9 +403,7 @@ public sealed class InputService : IDisposable
 
             if (!Sdl.SDL_Init(Sdl.InitGamepad))
             {
-                _state = EngineState.Error;
-                _message = UI.Loc.F("EngSdlFailed", Sdl.LastError);
-                Log.Error(_message);
+                SetSdlError(UI.Loc.F("EngSdlFailed", Sdl.LastError));
                 return;
             }
 
@@ -368,10 +427,15 @@ public sealed class InputService : IDisposable
         }
         catch (DllNotFoundException ex)
         {
-            _state = EngineState.Error;
-            _message = UI.Loc.T("EngSdlMissing");
-            Log.Error(_message, ex);
+            SetSdlError(UI.Loc.T("EngSdlMissing"), ex);
         }
+    }
+
+    private void SetSdlError(string message, Exception? ex = null)
+    {
+        Log.Error(message, ex);
+        _sdlError = _message = message;
+        _state = EngineState.Error;
     }
 
     private unsafe void PumpEvents()
@@ -395,6 +459,9 @@ public sealed class InputService : IDisposable
 
         var pad = PhysicalPad.Open(id);
         if (pad is null) return;
+        // Baugleiche Controller melden manchmal dieselbe Seriennummer → über den Gerätepfad unterscheiden,
+        // sonst teilen sie sich eine Zeile und den Schalter "Mitsteuern".
+        if (_pads.Exists(p => p.Key == pad.Key)) pad.Key += "|" + (pad.DevicePath ?? id.ToString());
         pad.IsSelf = IsSelf(pad);
         _pads.Add(pad);
         Interlocked.Increment(ref _rumbleSeq); // laufendes Rumble sofort auch auf das neue Pad geben

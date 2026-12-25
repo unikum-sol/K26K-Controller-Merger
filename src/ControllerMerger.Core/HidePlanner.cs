@@ -37,14 +37,22 @@ public static class HidePlanner
     /// <param name="userHidden">Vom Nutzer versteckte IDs (Einstellungen).</param>
     /// <param name="resolvedSafe">IDs der gerade verbundenen, eindeutig zugeordneten Controller.</param>
     /// <param name="neverBlock">IDs, die nie gesperrt werden dürfen (der eigene virtuelle Controller).</param>
+    /// <param name="companions">
+    /// Zusätzliche Geräte je Controller: Windows legt zu jedem XInput-Controller auch ein HID-Gerät an, das
+    /// DirectInput, RawInput und Steam benutzen. HidHide sperrt nur exakt genannte Geräte, daher gehören beide dazu.
+    /// </param>
     public static HashSet<string> Desired(IEnumerable<string> userHidden, IReadOnlySet<string> resolvedSafe,
-        IReadOnlySet<string> neverBlock)
+        IReadOnlySet<string> neverBlock, IReadOnlyDictionary<string, IReadOnlyList<string>>? companions = null)
     {
         var result = new HashSet<string>(Cmp);
         foreach (var id in userHidden)
         {
             if (string.IsNullOrWhiteSpace(id) || neverBlock.Contains(id)) continue;
-            if (IsPreblockable(id) || resolvedSafe.Contains(id)) result.Add(id);
+            if (!IsPreblockable(id) && !resolvedSafe.Contains(id)) continue;
+            result.Add(id);
+            if (companions is null || !companions.TryGetValue(id, out var more)) continue;
+            foreach (var companion in more)
+                if (!string.IsNullOrWhiteSpace(companion) && !neverBlock.Contains(companion)) result.Add(companion);
         }
         return result;
     }

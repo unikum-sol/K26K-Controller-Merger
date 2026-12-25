@@ -85,8 +85,11 @@
             <TextBlock Style="{StaticResource Text.Caption}" Text="{ui:T YourControllers}" />
             <TextBlock Style="{StaticResource Text.Caption}" Text="{Binding PadsSummary}" HorizontalAlignment="Right" />
           </Grid>
-          <ItemsControl ItemsSource="{Binding Pads}" ItemTemplate="{StaticResource PopupPadRow}" Focusable="False" Margin="0,0,0,8"
-                        Visibility="{Binding HasPads, Converter={StaticResource BoolToVis}}" />
+          <!-- Ab etwa 7 Controllern scrollen, damit das Popup auf jeden Bildschirm passt -->
+          <ScrollViewer MaxHeight="312" VerticalScrollBarVisibility="Auto" Focusable="False" Margin="0,0,0,8"
+                        Visibility="{Binding HasPads, Converter={StaticResource BoolToVis}}">
+            <ItemsControl ItemsSource="{Binding Pads}" ItemTemplate="{StaticResource PopupPadRow}" Focusable="False" />
+          </ScrollViewer>
           <TextBlock Style="{StaticResource Text.Wrap}" Margin="18,4,18,14"
                      Text="{ui:T PopEmpty}"
                      Visibility="{Binding HasPads, Converter={StaticResource BoolToVis}, ConverterParameter=invert}" />
@@ -102,6 +105,33 @@
           <Button Style="{StaticResource Button.Primary}" Content="{ui:T SetupDriver}" HorizontalAlignment="Left" Margin="25,12,0,0"
                   Command="{Binding RepairDriverCommand}" Click="OnActionClick"
                   Visibility="{Binding CanRepair, Converter={StaticResource BoolToVis}}" />
+        </StackPanel>
+
+        <!-- Neue Version (nur, wenn es eine gibt) -->
+        <StackPanel DataContext="{Binding Updates}" Visibility="{Binding HasUpdate, Converter={StaticResource BoolToVis}}">
+          <Border Style="{StaticResource Divider}" />
+          <Grid Margin="18,12,16,12">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="32" />
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <Border Style="{StaticResource IconTile.Update}" Width="32" Height="32" CornerRadius="9">
+              <TextBlock Style="{StaticResource Icon.InTile}" Text="{Binding Icon}" FontSize="14" />
+            </Border>
+            <StackPanel Grid.Column="1" Margin="12,0,8,0" VerticalAlignment="Center">
+              <TextBlock Style="{StaticResource Text.Strong}" Text="{Binding HintTitle}" TextWrapping="Wrap" />
+              <TextBlock Style="{StaticResource Text.Secondary}" Text="{Binding HintDetail}" Margin="0,2,0,0" />
+            </StackPanel>
+            <Grid Grid.Column="2" VerticalAlignment="Center">
+              <Button Style="{StaticResource Button.Primary}" Content="{ui:T UpInstallShort}"
+                      Command="{Binding InstallFromHintCommand}" Click="OnActionClick"
+                      AutomationProperties.Name="{Binding HintActionName}"
+                      Visibility="{Binding HintCanInstall, Converter={StaticResource BoolToVis}}" />
+              <Button Style="{StaticResource Button}" Content="{ui:T UpShow}" Command="{Binding ShowCommand}" Click="OnActionClick"
+                      Visibility="{Binding HintCanInstall, Converter={StaticResource BoolToVis}, ConverterParameter=invert}" />
+            </Grid>
+          </Grid>
         </StackPanel>
 
         <Border Style="{StaticResource Divider}" />

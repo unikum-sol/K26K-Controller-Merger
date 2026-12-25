@@ -26,6 +26,18 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
+      # Installed apps compare the tag with their own version, so both must match exactly (v1.4 for 1.4.0).
+      - name: Check that the tag matches the version
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        run: |
+          $version = [version](Select-Xml -Path Directory.Build.props -XPath '//Version').Node.InnerText.Trim()
+          $expected = "v$($version.Major).$($version.Minor)"
+          if ($version.Build -gt 0) { $expected += ".$($version.Build)" }
+          if ($env:GITHUB_REF_NAME -cne $expected) {
+            throw "Tag '$env:GITHUB_REF_NAME' does not match <Version>$version</Version> in Directory.Build.props (expected '$expected')."
+          }
+
       - name: Test
         run: dotnet test tests/ControllerMerger.Tests -c Release
 
@@ -72,6 +84,14 @@ jobs:
             "signed=false" >> $env:GITHUB_OUTPUT
           }
           $exe = Join-Path $out $env:EXE_NAME
+
+          # Installed apps start a downloaded update with this argument and only install it if it answers with 2626.
+          $check = Start-Process $exe -ArgumentList '--self-check' -Wait -PassThru -RedirectStandardError 'self-check.log'
+          if ($check.ExitCode -ne 2626) {
+            Get-Content 'self-check.log'
+            throw "Self-check failed with exit code $($check.ExitCode)."
+          }
+
           $hash = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  $env:EXE_NAME" | Out-File -Encoding ascii -NoNewline (Join-Path $out "$env:EXE_NAME.sha256")
           Write-Host "SHA-256: $hash"
@@ -88,6 +108,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          $PSNativeCommandUseErrorActionPreference = $false   # "release not found" is an expected answer
           $tag = $env:GITHUB_REF_NAME
           $title = 'K26KControllerMergerV' + $tag.TrimStart('v')
           $files = @("artifacts/release/$env:EXE_NAME", "artifacts/release/$env:EXE_NAME.sha256")
@@ -98,3 +119,4 @@ jobs:
             # New releases start as drafts so the release notes can be written before publishing.
             gh release create $tag @files --draft --title $title --notes "Release notes follow."
           }
+          if ($LASTEXITCODE -ne 0) { throw "gh failed with exit code $LASTEXITCODE." }

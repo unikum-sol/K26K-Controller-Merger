@@ -97,15 +97,34 @@
           <RadioButton x:Name="NavGeneral" Style="{StaticResource NavItem}" ui:Ui.Icon="&#xE713;" Content="{ui:T NavGeneral}"
                        GroupName="nav" Checked="OnNavChecked" />
         </StackPanel>
-        <TextBlock DockPanel.Dock="Bottom" Style="{StaticResource Text.Caption}" Text="{Binding AppVersionText}" Margin="14,0,0,0" />
+        <TextBlock DockPanel.Dock="Bottom" Style="{StaticResource Text.Caption}" Text="{Binding Updates.InstalledText}" Margin="14,0,0,0" />
+        <!-- Neue Version: Hinweis auf allen Seiten außer "Allgemein" – dort steht er schon ausführlich -->
+        <Button DockPanel.Dock="Bottom" HorizontalAlignment="Left" Margin="6,0,0,6" ui:Ui.Icon="&#xE896;"
+                Command="{Binding Updates.ShowCommand}" AutomationProperties.Name="{Binding Updates.HintTitle}">
+          <TextBlock Text="{Binding Updates.HintTitle}" Margin="8,0,0,0" /> <!-- bündig mit der Navigation -->
+          <Button.Style>
+            <Style TargetType="Button" BasedOn="{StaticResource Button.Link}">
+              <Setter Property="Visibility" Value="Collapsed" />
+              <Style.Triggers>
+                <MultiDataTrigger>
+                  <MultiDataTrigger.Conditions>
+                    <Condition Binding="{Binding Updates.HasUpdate}" Value="True" />
+                    <Condition Binding="{Binding IsChecked, ElementName=NavGeneral}" Value="False" />
+                  </MultiDataTrigger.Conditions>
+                  <Setter Property="Visibility" Value="Visible" />
+                </MultiDataTrigger>
+              </Style.Triggers>
+            </Style>
+          </Button.Style>
+        </Button>
       </DockPanel>
 
       <!-- ===================================================== Titelleiste rechts -->
       <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top">
         <Button Style="{StaticResource Button.Caption}" Content="&#xE921;" Click="OnMinimize"
-                WindowChrome.IsHitTestVisibleInChrome="True" ToolTip="{ui:T Minimize}" />
+                WindowChrome.IsHitTestVisibleInChrome="True" ToolTip="{ui:T Minimize}" AutomationProperties.Name="{ui:T Minimize}" />
         <Button Style="{StaticResource Button.CaptionClose}" Content="&#xE8BB;" Click="OnClose"
-                WindowChrome.IsHitTestVisibleInChrome="True" ToolTip="{ui:T Close}" />
+                WindowChrome.IsHitTestVisibleInChrome="True" ToolTip="{ui:T Close}" AutomationProperties.Name="{ui:T Close}" />
       </StackPanel>
 
       <!-- ===================================================== Inhalt (eine feste Breite für alle Seiten) -->
@@ -446,7 +465,76 @@
             <TextBlock Style="{StaticResource Text.PageTitle}" Text="{ui:T NavGeneral}" />
             <TextBlock Style="{StaticResource Text.PageLead}" Text="{ui:T GenLead}" />
 
-            <TextBlock Style="{StaticResource Text.Section}" Text="{ui:T GenBehavior}" Margin="2,24,0,10" />
+            <!-- Updates: ein Zustand, ein Knopf, höchstens ein Link -->
+            <TextBlock Style="{StaticResource Text.Section}" Text="{ui:T UpSection}" Margin="2,24,0,10" />
+            <Border x:Name="UpdateCard" Style="{StaticResource Card.List}" DataContext="{Binding Updates}">
+              <StackPanel>
+                <Grid Margin="20,18">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="40" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                  </Grid.ColumnDefinitions>
+                  <Border Style="{StaticResource IconTile.Update}" VerticalAlignment="Top">
+                    <TextBlock Style="{StaticResource Icon.InTile}" Text="{Binding Icon}" />
+                  </Border>
+                  <StackPanel Grid.Column="1" Margin="16,0,16,0" VerticalAlignment="Center">
+                    <TextBlock Style="{StaticResource Text.CardTitle}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"
+                               Text="{Binding Title, NotifyOnTargetUpdated=True}" TargetUpdated="OnUpdateTitleChanged" />
+                    <TextBlock Style="{StaticResource Text.Wrap}" Text="{Binding Detail}" Margin="0,3,0,0" />
+                    <Button Style="{StaticResource Button.Link}" HorizontalAlignment="Left" Margin="-8,4,0,-6" ui:Ui.Icon="&#xE8A7;"
+                            Content="{ui:T UpNotes}" Command="{Binding OpenNotesCommand}"
+                            Visibility="{Binding ShowNotesLink, Converter={StaticResource BoolToVis}}" />
+                    <Button Style="{StaticResource Button.Link}" HorizontalAlignment="Left" Margin="-8,4,0,-6" ui:Ui.Icon="&#xE8A7;"
+                            Content="{ui:T UpOpenPage}" Command="{Binding OpenPageCommand}"
+                            Visibility="{Binding ShowPageLink, Converter={StaticResource BoolToVis}}" />
+                    <Button Style="{StaticResource Button.Link}" HorizontalAlignment="Left" Margin="-8,4,0,-6" ui:Ui.Icon="&#xED25;"
+                            Content="{ui:T UpOpenFolder}" Command="{Binding OpenFolderCommand}"
+                            Visibility="{Binding ShowFolderLink, Converter={StaticResource BoolToVis}}" />
+                  </StackPanel>
+                  <Grid Grid.Column="2" VerticalAlignment="Top" Margin="0,3,0,0">
+                    <Button Style="{StaticResource Button}" Content="{ui:T UpCheck}" Command="{Binding CheckCommand}"
+                            Visibility="{Binding ShowCheck, Converter={StaticResource BoolToVis}}" />
+                    <Button Style="{StaticResource Button.Primary}" Content="{Binding InstallText}" Command="{Binding InstallCommand}"
+                            Visibility="{Binding ShowInstall, Converter={StaticResource BoolToVis}}" />
+                    <Button Style="{StaticResource Button.Primary}" Content="{ui:T UpOpenPage}" Command="{Binding OpenPageCommand}"
+                            Visibility="{Binding ShowOpenPage, Converter={StaticResource BoolToVis}}" />
+                    <Button Style="{StaticResource Button}" Content="{ui:T BtnCancel}" Command="{Binding CancelCommand}"
+                            AutomationProperties.Name="{ui:T UpCancelName}"
+                            Visibility="{Binding ShowCancel, Converter={StaticResource BoolToVis}}" />
+                  </Grid>
+                </Grid>
+                <!-- Der Fortschritt läuft auf der Trennlinie und braucht so keinen eigenen Platz: Darunter verschiebt sich nichts.
+                     Dünne Linie = ganze Strecke, dicker Balken = Fortschritt; so hängt die Aussage nicht an der Farbe. -->
+                <Grid>
+                  <Border Style="{StaticResource Divider}" />
+                  <Grid Margin="20,-2,20,-1" Visibility="{Binding ShowProgress, Converter={StaticResource BoolToVis}}">
+                    <Border Height="1" Margin="0,2,0,0" VerticalAlignment="Top" Background="{DynamicResource Brush.Track}" />
+                    <ProgressBar Background="Transparent" Maximum="1" Value="{Binding Progress, Mode=OneWay}"
+                                 IsIndeterminate="{Binding Indeterminate}" AutomationProperties.Name="{Binding Title}" />
+                  </Grid>
+                </Grid>
+                <!-- Vier Stufen brauchen mehr Platz als neben dem Text bleibt → eigene Zeile -->
+                <StackPanel Margin="20,16,20,18">
+                  <TextBlock Style="{StaticResource Text.Strong}" FontWeight="Medium" Text="{ui:T UpAuto}" />
+                  <TextBlock Style="{StaticResource Text.Wrap}" Text="{ui:T UpAutoDesc}" Margin="0,3,0,0" />
+                  <Border Style="{StaticResource SegmentHost}" HorizontalAlignment="Stretch" Margin="0,12,0,0">
+                    <UniformGrid Rows="1">
+                      <RadioButton Style="{StaticResource Segment}" Padding="8,5" Content="{ui:T Off}"
+                                   IsChecked="{Binding IntervalDays, Converter={StaticResource Equals}, ConverterParameter=0}" />
+                      <RadioButton Style="{StaticResource Segment}" Padding="8,5" Content="{ui:T UpDaily}"
+                                   IsChecked="{Binding IntervalDays, Converter={StaticResource Equals}, ConverterParameter=1}" />
+                      <RadioButton Style="{StaticResource Segment}" Padding="8,5" Content="{ui:T UpWeekly}"
+                                   IsChecked="{Binding IntervalDays, Converter={StaticResource Equals}, ConverterParameter=7}" />
+                      <RadioButton Style="{StaticResource Segment}" Padding="8,5" Content="{ui:T UpMonthly}"
+                                   IsChecked="{Binding IntervalDays, Converter={StaticResource Equals}, ConverterParameter=30}" />
+                    </UniformGrid>
+                  </Border>
+                </StackPanel>
+              </StackPanel>
+            </Border>
+
+            <TextBlock Style="{StaticResource Text.Section}" Text="{ui:T GenBehavior}" />
             <Border Style="{StaticResource Card.List}">
               <StackPanel>
                 <ui:SettingRow Title="{ui:T GenRumble}"

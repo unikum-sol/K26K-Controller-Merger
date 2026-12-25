@@ -44,6 +44,12 @@ internal static unsafe partial class Native
     [LibraryImport("user32.dll")][return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool SetForegroundWindow(nint hwnd);
 
+    public const uint AnyProcess = 0xFFFFFFFF;
+
+    /// <summary>Erlaubt einem anderen Prozess, sein Fenster nach vorn zu holen (nur wirksam, wenn man es selbst darf).</summary>
+    [LibraryImport("user32.dll", SetLastError = true)][return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool AllowSetForegroundWindow(uint processId);
+
     [StructLayout(LayoutKind.Sequential)]
     public struct Point { public int X, Y; }
 
@@ -75,6 +81,62 @@ internal static unsafe partial class Native
 
     [LibraryImport("user32.dll", SetLastError = true)][return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool SetWindowPos(nint hwnd, nint insertAfter, int x, int y, int cx, int cy, uint flags);
+
+    // ---------- Infobereich: Symbolgröße passend zur Skalierung der Taskleiste ----------
+    private const int SmCxSmIcon = 49;
+
+    [LibraryImport("user32.dll", EntryPoint = "FindWindowW", StringMarshalling = StringMarshalling.Utf16)]
+    private static partial nint FindWindow(string className, string? windowName);
+
+    [LibraryImport("user32.dll")]
+    private static partial uint GetDpiForWindow(nint hwnd);
+
+    [LibraryImport("user32.dll")]
+    private static partial int GetSystemMetricsForDpi(int index, uint dpi);
+
+    /// <summary>Kantenlänge der Symbole im Infobereich in Pixeln (16 bei 100 %, 20 bei 125 %, 24 bei 150 % …).</summary>
+    public static int TrayIconSize()
+    {
+        nint taskbar = FindWindow("Shell_TrayWnd", null);
+        uint dpi = taskbar != 0 ? GetDpiForWindow(taskbar) : 0;
+        int size = GetSystemMetricsForDpi(SmCxSmIcon, dpi != 0 ? dpi : 96);
+        return size > 0 ? size : 16;
+    }
+
+    // ---------- Benachrichtigungen ----------
+    private const int FullScreenWindow = 2, FullScreenGame = 3, Presentation = 4, NotificationsAccepted = 5;
+
+    [LibraryImport("shell32.dll")]
+    private static partial int SHQueryUserNotificationState(out int state);
+
+    /// <summary>
+    /// Passt eine Windows-Meldung gerade? Nein bei Vollbild-Spielen, Präsentationen, gesperrtem Bildschirm und in den Ruhezeiten.
+    /// </summary>
+    public static bool AcceptsNotifications() =>
+        SHQueryUserNotificationState(out int state) == 0 && state == NotificationsAccepted;
+
+    /// <summary>Läuft gerade etwas im Vollbild (Spiel, Video, Präsentation)?</summary>
+    public static bool IsFullScreenActive() =>
+        SHQueryUserNotificationState(out int state) == 0 && state is FullScreenWindow or FullScreenGame or Presentation;
+
+    // ---------- Windows-Sitzung ----------
+    private const uint WtsCurrentSession = 0xFFFFFFFF;
+    private const int WtsConnectState = 8;
+    private const int WtsStateDisconnected = 4;
+
+    [LibraryImport("wtsapi32.dll", EntryPoint = "WTSQuerySessionInformationW", SetLastError = true)][return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool WTSQuerySessionInformation(nint server, uint sessionId, int infoClass, out nint buffer, out uint bytes);
+
+    [LibraryImport("wtsapi32.dll")]
+    private static partial void WTSFreeMemory(nint memory);
+
+    /// <summary>Ist die eigene Windows-Sitzung weder am Bildschirm noch per Remotedesktop verbunden (Benutzerwechsel)?</summary>
+    public static bool IsSessionDisconnected()
+    {
+        if (!WTSQuerySessionInformation(0, WtsCurrentSession, WtsConnectState, out nint buffer, out uint bytes)) return false;
+        try { return bytes >= sizeof(int) && Marshal.ReadInt32(buffer) == WtsStateDisconnected; }
+        finally { WTSFreeMemory(buffer); }
+    }
 
     // ---------- Authenticode (WinVerifyTrust) ----------
     private static readonly Guid WintrustActionGenericVerifyV2 = new("00AAC56B-CD44-11d0-8CC2-00C04FC295EE");

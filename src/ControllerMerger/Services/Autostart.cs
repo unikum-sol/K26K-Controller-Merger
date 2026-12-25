@@ -9,12 +9,15 @@ internal static class Autostart
     private const string RunOnceKey = @"Software\Microsoft\Windows\CurrentVersion\RunOnce";
     private const string ValueName = "K26K Controller Merger";
 
-    private static string Command => $"\"{Environment.ProcessPath}\" --autostart";
+    /// <summary>Kennzeichnet Starts durch Windows: Läuft die App schon, soll sich dabei kein Fenster öffnen.</summary>
+    public const string Argument = "--autostart";
+
+    private static string Command => $"\"{Environment.ProcessPath}\" {Argument}";
 
     public static bool IsEnabled()
     {
         using var key = Registry.CurrentUser.OpenSubKey(RunKey);
-        return key?.GetValue(ValueName) is string s && s.Contains(Environment.ProcessPath ?? "\u0000", StringComparison.OrdinalIgnoreCase);
+        return string.Equals(key?.GetValue(ValueName) as string, Command, StringComparison.OrdinalIgnoreCase);
     }
 
     public static void Set(bool enabled)
@@ -37,7 +40,7 @@ internal static class Autostart
         try
         {
             using var key = Registry.CurrentUser.CreateSubKey(RunOnceKey);
-            key.SetValue(ValueName, $"\"{Environment.ProcessPath}\"");
+            key.SetValue(ValueName, Command);
         }
         catch (Exception ex)
         {

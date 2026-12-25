@@ -33,6 +33,12 @@ public static class Ui
         "CornerRadius", typeof(CornerRadius), typeof(Ui), new FrameworkPropertyMetadata(new CornerRadius(6)));
     public static CornerRadius GetCornerRadius(DependencyObject o) => (CornerRadius)o.GetValue(CornerRadiusProperty);
     public static void SetCornerRadius(DependencyObject o, CornerRadius v) => o.SetValue(CornerRadiusProperty, v);
+
+    /// <summary>Darf sich etwas bewegen? Die Styles verbinden das mit der Windows-Einstellung "Animationen in Windows anzeigen".</summary>
+    public static readonly DependencyProperty AnimateProperty = DependencyProperty.RegisterAttached(
+        "Animate", typeof(bool), typeof(Ui), new FrameworkPropertyMetadata(true));
+    public static bool GetAnimate(DependencyObject o) => (bool)o.GetValue(AnimateProperty);
+    public static void SetAnimate(DependencyObject o, bool v) => o.SetValue(AnimateProperty, v);
 }
 
 public enum BadgeKind { Neutral, Success, Warning, Danger, Accent }

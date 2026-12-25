@@ -27,39 +27,36 @@ public partial class StatusPopup : Window
     {
         Opacity = 0;
         Show();
-        UpdateLayout();
-
         var hwnd = new WindowInteropHelper(this).Handle;
-        if (Native.GetCursorPos(out var cursor))
-        {
-            var monitor = Native.MonitorFromPoint(cursor, Native.MonitorDefaultToNearest);
-            var info = new Native.MonitorInfo { cbSize = System.Runtime.InteropServices.Marshal.SizeOf<Native.MonitorInfo>() };
-            if (Native.GetMonitorInfo(monitor, ref info))
-            {
-                var dpi = System.Windows.Media.VisualTreeHelper.GetDpi(this);
-                int w = (int)Math.Ceiling(ActualWidth * dpi.DpiScaleX);
-                int h = (int)Math.Ceiling(ActualHeight * dpi.DpiScaleY);
-                var work = info.rcWork;
-                const int gap = 0; // Root-Margin enthält bereits Abstand + Schatten
-
-                int x = Math.Clamp(cursor.X - w / 2, work.Left + gap, work.Right - w - gap);
-                int y;
-                if (cursor.Y >= work.Bottom) y = work.Bottom - h - gap;          // Taskleiste unten
-                else if (cursor.Y <= work.Top) y = work.Top + gap;               // Taskleiste oben
-                else y = Math.Clamp(cursor.Y - h / 2, work.Top + gap, work.Bottom - h - gap); // seitlich
-
-                if (cursor.X >= work.Right) x = work.Right - w - gap;            // Taskleiste rechts
-                else if (cursor.X <= work.Left) x = work.Left + gap;             // Taskleiste links
-
-                Native.SetWindowPos(hwnd, Native.HwndTopmost, x, y, 0, 0,
-                    Native.SwpNoSize | Native.SwpNoActivate);
-            }
-        }
-
+        MoveToCursor(hwnd);
         Opacity = 1;
         Native.SetForegroundWindow(hwnd);
         Activate();
     }
+
+    private void MoveToCursor(nint hwnd)
+    {
+        if (!Native.GetCursorPos(out var cursor)) return;
+        var info = new Native.MonitorInfo { cbSize = System.Runtime.InteropServices.Marshal.SizeOf<Native.MonitorInfo>() };
+        if (!Native.GetMonitorInfo(Native.MonitorFromPoint(cursor, Native.MonitorDefaultToNearest), ref info)) return;
+
+        // Auf einem Bildschirm mit anderer Skalierung ändert das Verschieben die Größe – daher danach noch einmal ausrichten.
+        for (int pass = 0; pass < 2; pass++)
+        {
+            UpdateLayout();
+            var dpi = System.Windows.Media.VisualTreeHelper.GetDpi(this);
+            int w = (int)Math.Ceiling(ActualWidth * dpi.DpiScaleX);
+            int h = (int)Math.Ceiling(ActualHeight * dpi.DpiScaleY);
+            // Abstand und Schatten stecken schon im Root-Margin. Mittig zum Mauszeiger, aber immer im Arbeitsbereich –
+            // damit liegt das Popup bei jeder Taskleistenposition direkt an der Taskleiste.
+            int x = Fit(cursor.X, w, info.rcWork.Left, info.rcWork.Right);
+            int y = Fit(cursor.Y, h, info.rcWork.Top, info.rcWork.Bottom);
+            Native.SetWindowPos(hwnd, Native.HwndTopmost, x, y, 0, 0, Native.SwpNoSize | Native.SwpNoActivate);
+        }
+    }
+
+    /// <summary>Zentriert auf <paramref name="center"/>, begrenzt auf [min, max]. Passt es nicht hinein, gewinnt der Anfang.</summary>
+    private static int Fit(int center, int size, int min, int max) => Math.Max(min, Math.Min(center - size / 2, max - size));
 
     private void SafeClose()
     {

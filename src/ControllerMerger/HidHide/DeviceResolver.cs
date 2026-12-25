@@ -3,8 +3,8 @@ using Microsoft.Win32.SafeHandles;
 
 namespace ControllerMerger.HidHide;
 
-/// <summary>Ein XInput-Gerät (XUSB-Schnittstelle) mit zugeordnetem XInput-Slot.</summary>
-internal readonly record struct XusbDevice(string InstanceId, int Slot, bool IsViGEm);
+/// <summary>Ein XInput-Gerät (XUSB-Schnittstelle) mit zugeordnetem XInput-Slot und seinen HID-Geräten.</summary>
+internal readonly record struct XusbDevice(string InstanceId, int Slot, bool IsViGEm, IReadOnlyList<string> HidIds);
 
 /// <summary>
 /// Ermittelt die Windows-Geräteinstanz-IDs, die HidHide zum Verstecken braucht.
@@ -64,9 +64,49 @@ internal static unsafe partial class DeviceResolver
                 Thread.Sleep(30);
                 slot = ReadLedSlot(path) == first ? first : -1;
             }
-            result.Add(new XusbDevice(id, slot, IsViGEmChild(id)));
+            result.Add(new XusbDevice(id, slot, IsViGEmChild(id), HidDescendants(id)));
         }
         return result;
+    }
+
+    /// <summary>
+    /// HID-Gamecontroller unterhalb eines XInput-Geräts ("HID\…&amp;IG_00\…"). DirectInput, RawInput und Steam lesen
+    /// Xbox-Controller darüber – wird nur das XInput-Gerät gesperrt, sehen solche Spiele den Controller weiterhin.
+    /// Die Tastatur eines Chatpads ("IK_") ist kein Gamecontroller und bleibt sichtbar.
+    /// </summary>
+    public static List<string> HidDescendants(string instanceId)
+    {
+        var result = new List<string>();
+        uint node;
+        if (CM_Locate_DevNodeW(&node, instanceId, 0) == 0) CollectHid(node, 0, result);
+        return result;
+    }
+
+    private static void CollectHid(uint node, int depth, List<string> result)
+    {
+        uint child;
+        if (depth > 4 || CM_Get_Child(&child, node, 0) != 0) return;
+        while (true)
+        {
+            var id = DeviceId(child);
+            if (id is not null && id.StartsWith(@"HID\", StringComparison.OrdinalIgnoreCase) &&
+                id.Contains("&IG_", StringComparison.OrdinalIgnoreCase))
+                result.Add(id);
+            CollectHid(child, depth + 1, result);
+            uint next;
+            if (CM_Get_Sibling(&next, child, 0) != 0) return;
+            child = next;
+        }
+    }
+
+    private static string? DeviceId(uint node)
+    {
+        var buffer = new char[512];
+        fixed (char* p = buffer)
+        {
+            if (CM_Get_Device_IDW(node, p, (uint)buffer.Length, 0) != 0) return null;
+        }
+        return new string(buffer).TrimEnd('\0');
     }
 
     /// <summary>XUSB "GET_LED_STATE": 2–5 = blinkt für Spieler 1–4, 6–9 = leuchtet für Spieler 1–4.</summary>
@@ -131,6 +171,15 @@ internal static unsafe partial class DeviceResolver
 
     [LibraryImport("cfgmgr32.dll")]
     private static partial uint CM_Get_Parent(uint* parent, uint node, uint flags);
+
+    [LibraryImport("cfgmgr32.dll")]
+    private static partial uint CM_Get_Child(uint* child, uint node, uint flags);
+
+    [LibraryImport("cfgmgr32.dll")]
+    private static partial uint CM_Get_Sibling(uint* sibling, uint node, uint flags);
+
+    [LibraryImport("cfgmgr32.dll")]
+    private static partial uint CM_Get_Device_IDW(uint node, char* buffer, uint len, uint flags);
 
     [LibraryImport("cfgmgr32.dll")]
     private static partial uint CM_Get_DevNode_PropertyW(uint node, DevPropKey* key, uint* type, byte* buffer, uint* size, uint flags);

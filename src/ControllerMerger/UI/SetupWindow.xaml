@@ -83,7 +83,7 @@
         <TextBlock Style="{StaticResource Text.Secondary}" Text="{ui:T SetupCaption}" Margin="10,0,0,0" VerticalAlignment="Center" />
       </StackPanel>
       <Button Style="{StaticResource Button.CaptionClose}" Content="&#xE8BB;" HorizontalAlignment="Right" VerticalAlignment="Top"
-              Click="OnClose" WindowChrome.IsHitTestVisibleInChrome="True" ToolTip="{ui:T Close}" />
+              Click="OnClose" WindowChrome.IsHitTestVisibleInChrome="True" ToolTip="{ui:T Close}" AutomationProperties.Name="{ui:T Close}" />
 
       <!-- Inhalt -->
       <StackPanel Grid.Row="1" Margin="36,12,36,0">

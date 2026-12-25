@@ -10,7 +10,7 @@ internal sealed class PhysicalPad
 
     public required uint InstanceId { get; init; }
     public required nint Handle { get; init; }
-    public required string Key { get; init; }
+    public required string Key { get; set; }
     public required string RawName { get; init; }
     public required PadKind Kind { get; init; }
     public required ConnectionKind Connection { get; init; }
@@ -41,6 +41,7 @@ internal sealed class PhysicalPad
         string name = Sdl.PtrToString(Sdl.SDL_GetGamepadName(h)) ?? "Gamepad";
         string? path = Sdl.PtrToString(Sdl.SDL_GetGamepadPath(h));
         string? serial = Sdl.PtrToString(Sdl.SDL_GetGamepadSerial(h));
+        if (string.IsNullOrWhiteSpace(serial)) serial = null;
         var type = Sdl.SDL_GetGamepadType(h);
         ushort vid = Sdl.SDL_GetGamepadVendor(h), pid = Sdl.SDL_GetGamepadProduct(h);
         var guid = Sdl.SDL_GetJoystickGUID(Sdl.SDL_GetGamepadJoystick(h));

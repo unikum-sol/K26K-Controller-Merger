@@ -10,6 +10,7 @@ internal sealed class SettingsStore : IDisposable
 {
     private readonly Timer _saveTimer;
     private readonly object _gate = new();
+    private readonly object _fileGate = new();
     private bool _dirty;
 
     public static string DefaultPath { get; } = Path.Combine(
@@ -48,17 +49,20 @@ internal sealed class SettingsStore : IDisposable
     public void Flush()
     {
         if (!Persist) return;
-        lock (_gate)
+        lock (_fileGate) // immer nur ein Schreibvorgang, in der richtigen Reihenfolge
         {
-            if (!_dirty) return;
-            try
+            string json;
+            lock (_gate) // nur kurz: Auf den Datenträger zu warten würde die Oberfläche bremsen
             {
-                Current.Save(FilePath);
+                if (!_dirty) return;
+                json = Current.ToJson();
                 _dirty = false;
             }
+            try { AppSettings.Write(FilePath, json); }
             catch (Exception ex)
             {
                 Log.Error("Einstellungen konnten nicht gespeichert werden", ex);
+                lock (_gate) _dirty = true;
             }
         }
     }

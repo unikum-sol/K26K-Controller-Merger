@@ -1,4 +1,7 @@
 using System.Windows;
+using System.Windows.Automation.Peers;
+using System.Windows.Controls;
+using System.Windows.Data;
 
 namespace ControllerMerger.UI;
 
@@ -25,6 +28,8 @@ public partial class SettingsWindow : Window
             if (e.NewValue is System.ComponentModel.INotifyPropertyChanged n) n.PropertyChanged += OnVmChanged;
             UpdateModeHighlight();
         };
+        // Löst auch OnVmChanged vom langlebigen ViewModel – sonst bliebe jedes geschlossene Fenster im Speicher.
+        Closed += (_, _) => DataContext = null;
     }
 
     private void OnVmChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
@@ -41,11 +46,21 @@ public partial class SettingsWindow : Window
         Emphasize(ModeAxisName, ModeAxisText, !perStick);
     }
 
-    private static void Emphasize(System.Windows.Controls.TextBlock name, System.Windows.Controls.TextBlock text, bool selected)
+    private static void Emphasize(TextBlock name, TextBlock text, bool selected)
     {
         name.FontWeight = selected ? FontWeights.SemiBold : FontWeights.Normal;
-        name.SetResourceReference(System.Windows.Controls.TextBlock.ForegroundProperty, selected ? "Brush.Text" : "Brush.TextTertiary");
-        text.SetResourceReference(System.Windows.Controls.TextBlock.ForegroundProperty, selected ? "Brush.TextSecondary" : "Brush.TextTertiary");
+        name.SetResourceReference(TextBlock.ForegroundProperty, selected ? "Brush.Text" : "Brush.TextTertiary");
+        text.SetResourceReference(TextBlock.ForegroundProperty, selected ? "Brush.TextSecondary" : "Brush.TextTertiary");
+    }
+
+    private string? _announcedUpdateTitle;
+
+    /// <summary>Screenreader sagen jeden neuen Update-Zustand einmal an, nicht jeden Fortschritt.</summary>
+    private void OnUpdateTitleChanged(object? sender, DataTransferEventArgs e)
+    {
+        if (sender is not TextBlock title || title.Text == _announcedUpdateTitle) return;
+        _announcedUpdateTitle = title.Text;
+        UIElementAutomationPeer.FromElement(title)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
     }
 
     /// <summary>Inhalt immer gleich breit: min(600, verfügbarer Platz).</summary>

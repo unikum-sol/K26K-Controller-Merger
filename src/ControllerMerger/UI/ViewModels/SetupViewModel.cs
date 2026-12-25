@@ -1,5 +1,4 @@
 using System.Collections.ObjectModel;
-using System.Diagnostics;
 using System.Net.Http;
 using System.Windows.Input;
 using ControllerMerger.Services;
@@ -147,8 +146,6 @@ internal sealed class SetupViewModel : ObservableObject
 
     public bool ShowLink => LinkText.Length > 0;
 
-    
-
     /// <summary>Kopf-Symbol: Controller (neutral), Häkchen (Erfolg), Neustart oder Warnung.</summary>
     public string HeroIcon => Stage switch
     {
@@ -221,8 +218,7 @@ internal sealed class SetupViewModel : ObservableObject
                 Completed?.Invoke();
                 break;
             case SetupStage.RebootRequired:
-                try { Process.Start(new ProcessStartInfo("shutdown.exe", "/r /t 0") { CreateNoWindow = true, UseShellExecute = false }); }
-                catch (Exception ex) { Log.Error("Neustart", ex); }
+                WindowsRestart.Now();
                 Dismissed?.Invoke();
                 break;
             case SetupStage.Repair when PreferRecheck:
@@ -292,23 +288,21 @@ internal sealed class SetupViewModel : ObservableObject
                 info = DriverCheck.Check();
             }
             Driver = info;
-            SetActiveStep(3); // alle erledigt
-            install.Detail = Loc.T("StepDone");
 
-            if (info.IsOk && code != DriverInstaller.ExitRebootRequired)
-            {
-                GoTo(SetupStage.Success);
-            }
-            else if (code is DriverInstaller.ExitRebootRequired or DriverInstaller.ExitRebootInitiated || info.Version is not null)
-            {
-                Autostart.ResumeAfterReboot();
-                GoTo(SetupStage.RebootRequired);
-            }
-            else
+            // Nur der Installer selbst (oder ein erfolgreicher Lauf mit noch nicht aktivem Treiber) spricht für einen Neustart –
+            // eine alte, schon vorher vorhandene Version beweist nach einem Installationsfehler nichts.
+            bool restart = code is DriverInstaller.ExitRebootRequired or DriverInstaller.ExitRebootInitiated ||
+                           code == DriverInstaller.ExitSuccess && !info.IsOk && info.Version is not null;
+            if (!info.IsOk && !restart)
             {
                 FailActive();
                 GoTo(SetupStage.Failed, Loc.F("ErrInstallerCode", code) + " " + info.Detail);
+                return;
             }
+            SetActiveStep(3); // alle erledigt
+            install.Detail = Loc.T("StepDone");
+            if (restart) Autostart.ResumeAfterReboot();
+            GoTo(restart ? SetupStage.RebootRequired : SetupStage.Success);
         }
         catch (OperationCanceledException ex)
         {
@@ -347,6 +341,7 @@ internal sealed class SetupViewModel : ObservableObject
         {
             InstallSteps[_activeStep].State = StepState.Failed;
             InstallSteps[_activeStep].Indeterminate = false;
+            InstallSteps[2].Detail = Loc.T("StepInstallDetail"); // stand evtl. schon auf "wird geprüft"
         }
     }
 }

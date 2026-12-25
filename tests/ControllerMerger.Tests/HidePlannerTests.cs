@@ -30,6 +30,18 @@ public class HidePlannerTests
     }
 
     [Fact]
+    public void Desired_AddsHidDeviceOfXInputControllers()
+    {
+        // Ohne das zweite Gerät sehen DirectInput, RawInput und Steam den Controller weiterhin.
+        const string hid = @"HID\VID_045E&PID_02EA&IG_00\3&25B860AD&0&0000";
+        var companions = new Dictionary<string, IReadOnlyList<string>>(StringComparer.OrdinalIgnoreCase) { [XboxUsb] = [hid] };
+
+        Assert.Equal(Set(XboxUsb, hid), HidePlanner.Desired([XboxUsb], resolvedSafe: Set(XboxUsb), neverBlock: None, companions));
+        Assert.Empty(HidePlanner.Desired([XboxUsb], resolvedSafe: None, neverBlock: None, companions)); // nicht verbunden
+        Assert.Equal(Set(XboxUsb), HidePlanner.Desired([XboxUsb], resolvedSafe: Set(XboxUsb), neverBlock: Set(hid), companions));
+    }
+
+    [Fact]
     public void Apply_AddsMissing_AndOwnsOnlyWhatItAdded()
     {
         var change = HidePlanner.Apply([ViGEm2], owned: [], desired: Set(Ds4, ViGEm2));
