@@ -22,6 +22,7 @@
 - **Tray app:** right-click shows the status, double-click opens the settings. Light and dark mode follow Windows.
 - **German and English UI**, switchable live in the settings. The default follows the Windows display language.
 - **Autostart** can be turned on in the settings.
+- **Updates from within the app:** it looks for new releases on GitHub (weekly by default) and installs them with one click after checking the SHA-256 hash. See [Updates](#updates).
 
 ## Ideal for Moonlight / Sunshine game streaming
 
@@ -38,7 +39,7 @@ K26K Controller Merger is a natural fit when you stream games from your Windows 
 
 ## Installation (users)
 
-1. Download `K26KControllerMerger.exe` from the [latest release](../../releases/latest) and put it in a permanent location, e.g. `%LOCALAPPDATA%\Programs\K26K Controller Merger\`. No .NET installation is required.
+1. Download `K26KControllerMerger.exe` from the [latest release](../../releases/latest) and put it in a permanent location, e.g. `%LOCALAPPDATA%\Programs\K26K Controller Merger\`. No .NET installation is required. Choose a folder you can write to without administrator rights, so the app can update itself there.
 2. Run it. On **first launch**, a setup wizard checks whether the **ViGEmBus** driver is installed. If it isn't, the wizard
    - downloads it from GitHub (pinned version **1.22.0**),
    - verifies it by **SHA-256 and digital signature** (Nefarius Software Solutions e.U.),
@@ -52,7 +53,7 @@ If the driver is missing or broken on a later start, a repair view with step-by-
 
 | Action | Result |
 |---|---|
-| **Right-click** the tray icon | Status popup: virtual controller, connected controllers, quit |
+| **Right-click** the tray icon | Status popup: virtual controller, connected controllers, available update, quit |
 | **Double-click** the tray icon | Settings |
 | Starting the EXE a second time | Opens the settings of the running instance |
 
@@ -67,7 +68,7 @@ If the driver is missing or broken on a later start, a repair view with step-by-
 |---|---|
 | Overview | Virtual controller status, "controlled by", list of all controllers with switches to pause ("Use input") or hide ("Hide") each one |
 | Input | Stick merge mode, dead zone (sticks/triggers), invert axes, polling interval |
-| General | Forward rumble, start with Windows, color scheme, language (Deutsch/English), technical details (including the HidHide status), help, log file |
+| General | Updates (check now, automatic check), forward rumble, start with Windows, color scheme, language (Deutsch/English), technical details (including the HidHide status), help, log file |
 
 Settings are stored in `%APPDATA%\K26KControllerMerger\settings.json`, the log in `%LOCALAPPDATA%\K26KControllerMerger\log.txt`. While controllers are hidden, `%LOCALAPPDATA%\K26KControllerMerger\hidhide.json` records which HidHide entries the app added, so they can be removed reliably.
 
@@ -77,6 +78,18 @@ Settings are stored in `%APPDATA%\K26KControllerMerger\settings.json`, the log i
 - Games, Steam and other apps that were already running keep seeing a controller until you restart them.
 - The app never hides its own virtual controller and never touches HidHide entries made by you or other tools.
 - A controller that can't be identified reliably (for example several pads on one wireless receiver) shows "Can't be hidden" instead of the switch.
+
+### Updates
+
+![Updates](docs/design/screenshots/en-settings-update-dark.png)
+
+- The app looks for a new [release](../../releases) once a week. Under *General → Updates* you can change this to daily, monthly or off, and **Check now** looks right away.
+- For every new version, Windows shows one notification, and the status popup and the settings show a hint. Nothing is downloaded or installed until you click **Update now**.
+- Before the new version replaces the old one, the app compares the size and the **SHA-256 hash** of the download with the values published by GitHub, checks the product name and version of the file and starts it once for a self-check.
+- The app then restarts by itself, and the virtual controller is gone for a few seconds. While a full-screen game is running, the restart waits until you leave full screen. Hidden controllers stay hidden during the update.
+- If the new version doesn't start, the app returns to the previous version and your previous settings.
+- The check only asks GitHub for the latest release. It sends neither the installed version nor anything about you or your PC; as with any website, GitHub sees your IP address.
+- Versions up to 1.3 can't update themselves: download the current EXE once and replace the old one.
 
 ## Building (developers)
 
@@ -108,6 +121,11 @@ K26KControllerMerger.exe --export-icon src/ControllerMerger/Assets/AppIcon.ico
 ```
 Regenerates the app icon.
 
+```bash
+K26KControllerMerger.exe --self-check
+```
+Loads all libraries and windows without showing anything or changing settings, and exits with code 2626 if everything works. An installed app runs this on a downloaded update before installing it. For testing updates against a local server, see [Releasing](docs/RELEASING.md#testing-updates-locally).
+
 ### Updating SDL
 
 SDL 3.4.20 (official release, zlib license) is vendored in `lib/SDL3`. To update, change `$Version` and `$Sha256` in `tools/fetch-sdl.ps1` and run:
@@ -127,6 +145,9 @@ powershell -ExecutionPolicy Bypass -File tools/fetch-sdl.ps1
 | PlayStation/Switch controller not detected while Steam is running | Steam Input or DS4Windows can hold the device exclusively. Disable Steam Input for that device or close the other tool. |
 | "The controller driver is not running" | Restart Windows. Then reinstall the driver from the wizard and check whether Memory Integrity or an antivirus is blocking it. |
 | More than 3 Xbox controllers | XInput only has 4 slots, and the virtual controller uses one of them. |
+| "The app can't replace itself in this folder" | The EXE is in a folder you can't write to, e.g. `C:\Program Files`. Replace it by hand, or move the app to a folder such as `%LOCALAPPDATA%\Programs\K26K Controller Merger\`. |
+| "The new version doesn't start" after an update | The previous version keeps running. An antivirus may be blocking the new EXE: allow it there and try again, or download it from the release page. The log file has the details. |
+| No Windows notification about a new version | Notifications are turned off in Windows (*Settings → System → Notifications*). The hint in the status popup and the settings appears anyway. |
 | SmartScreen warning | The EXE is not code-signed. |
 
 ### Switch 2 controllers
@@ -138,7 +159,8 @@ SDL 3.4 includes a HIDAPI driver for Switch 2 controllers, and K26K Controller M
 - [Architecture council](docs/council/architecture-council.md): language, libraries, UI framework, distribution and security, with scores
 - [Design council](docs/council/design-council.md): three iteration rounds until every member rated 9/10
 - [Version 1.3: hiding controllers](docs/council/v1.3-hide-controllers.md): architecture and design council for the HidHide integration
-
+- [Version 1.4: updates](docs/council/v1.4-updates.md): architecture and design council for the update function
+- [Releasing](docs/RELEASING.md): release workflow, what installed apps rely on, code signing
 
 **In short:**
 - **C# / .NET 10 + WPF:** Nefarius.ViGEm.Client is the reference implementation, and WPF allows a fully custom design system.

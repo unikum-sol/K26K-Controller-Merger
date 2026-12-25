@@ -129,6 +129,7 @@ To Windows, our own virtual Xbox 360 controller looks like a real XInput device.
 | Duplicate input in games | Per the user's decision **no HidHide** in 1.0; a clear hint in the settings instead. Since 1.3, controllers can be hidden in the app (see below). |
 | HIDAPI conflicts with Steam/DS4Windows | Documented in the README (troubleshooting) |
 | SmartScreen for an unsigned EXE | Documented; code signing recommended for releases |
+| A faulty update leaves users without a working app | Since 1.4: self-check before the swap, rollback afterwards (see below) |
 
 ---
 
@@ -145,3 +146,6 @@ As specified, the council only decided on architecture and implementation. Featu
 
 ## Version 1.3: hiding controllers
 The HidHide integration had its own architecture council (own P/Invoke layer, XInput mapping, ownership journal, worker thread): [v1.3-hide-controllers.md](v1.3-hide-controllers.md).
+
+## Version 1.4: updates
+The update function had its own architecture council (GitHub releases, trust, self-check, EXE swap with rollback): [v1.4-updates.md](v1.4-updates.md).

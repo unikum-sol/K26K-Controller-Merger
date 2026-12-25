@@ -19,6 +19,12 @@ All team members use multi-factor authentication for GitHub and SignPath.
 
 ## Privacy policy
 
-This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.
+No usage data, telemetry or personal data is collected or sent. The app contacts only GitHub, and only for these purposes:
 
-The only network access happens when the user installs a required driver from within the app (ViGEmBus in the setup wizard, HidHide via the "Install HidHide" button). The installer is then downloaded from the driver's official GitHub release page. No usage data, telemetry or personal data is collected or sent.
+| When | What happens |
+|---|---|
+| Update check: once a week by default, or when the user clicks "Check now" | The app asks GitHub for the latest release of this repository. The request contains the name of the app, but not the installed version and nothing about the user or the PC. The user can change the interval to daily or monthly or turn the check off under *General → Updates*. |
+| Update: only when the user clicks "Update now" | The new EXE is downloaded from the release page of this repository, checked against the SHA-256 hash published by GitHub and installed. |
+| Driver installation: only when the user starts it (ViGEmBus in the setup wizard, HidHide via the "Install HidHide" button) | The installer is downloaded from the driver's official GitHub release page. |
+
+As with every web request, GitHub sees the IP address of the PC. Apart from this, the program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.
