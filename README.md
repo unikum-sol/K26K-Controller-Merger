@@ -141,7 +141,7 @@ powershell -ExecutionPolicy Bypass -File tools/fetch-sdl.ps1
 | **A game reacts twice** | The game sees the real controllers in addition to the virtual one. Select the virtual Xbox 360 controller in the game, or turn on **Hide** for the real controllers in the overview and restart the game. |
 | A hidden controller still works in a game | The game (or Steam) was already running when you hid it. Restart the game or Steam. |
 | "HidHide is busy" | The HidHide configuration app is open. Close it; the app continues automatically. |
-| Controllers stay hidden after the app was force-closed | Start K26K Controller Merger again: it cleans up its own HidHide entries on startup. |
+| Controllers stay hidden after the app was force-closed | Start K26K Controller Merger again and quit it from the tray icon: it then removes its own HidHide entries. |
 | PlayStation/Switch controller not detected while Steam is running | Steam Input or DS4Windows can hold the device exclusively. Disable Steam Input for that device or close the other tool. |
 | "The controller driver is not running" | Restart Windows. Then reinstall the driver from the wizard and check whether Memory Integrity or an antivirus is blocking it. |
 | More than 3 Xbox controllers | XInput only has 4 slots, and the virtual controller uses one of them. |
