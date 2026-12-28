@@ -1,5 +1,7 @@
+using System.Windows.Threading;
 using ControllerMerger.Core.Updates;
 using ControllerMerger.Engine;
+using ControllerMerger.Services;
 using Hardcodet.Wpf.TaskbarNotification;
 
 namespace ControllerMerger.UI;
@@ -10,9 +12,13 @@ namespace ControllerMerger.UI;
 /// </summary>
 internal sealed class TrayController : IDisposable
 {
-    private readonly TaskbarIcon _icon;
+    private static readonly TimeSpan FirstRetry = TimeSpan.FromSeconds(2), SlowestRetry = TimeSpan.FromMinutes(1);
+
+    private TaskbarIcon _icon;
+    private DispatcherTimer? _retry;
     private readonly Func<StatusPopup> _createPopup;
     private readonly Action _openSettings;
+    private readonly Action _showUpdates;
     private StatusPopup? _popup;
     private TrayState? _state;
     private bool? _lightTaskbar;
@@ -24,12 +30,47 @@ internal sealed class TrayController : IDisposable
     {
         _createPopup = createPopup;
         _openSettings = openSettings;
-        _icon = new TaskbarIcon { NoLeftClickDelay = true, ToolTipText = "K26K Controller Merger" };
-        _icon.TrayRightMouseUp += (_, _) => ShowPopup();
-        _icon.TrayMouseDoubleClick += (_, _) => { ClosePopup(); _openSettings(); };
-        _icon.TrayBalloonTipClicked += (_, _) => { ClosePopup(); showUpdates(); };
+        _showUpdates = showUpdates;
+        _icon = CreateIcon();
+        if (!_icon.IsTaskbarIconCreated) RetryUntilVisible();
         ThemeManager.Changed += () => Update(_lastSnapshot, force: true);
         Loc.Changed += () => Update(_lastSnapshot);
+    }
+
+    private TaskbarIcon CreateIcon()
+    {
+        var icon = new TaskbarIcon { NoLeftClickDelay = true, ToolTipText = "K26K Controller Merger" };
+        icon.TrayRightMouseUp += (_, _) => ShowPopup();
+        icon.TrayMouseDoubleClick += (_, _) => { ClosePopup(); _openSettings(); };
+        icon.TrayBalloonTipClicked += (_, _) => { ClosePopup(); _showUpdates(); };
+        return icon;
+    }
+
+    /// <summary>
+    /// Kurz nach der Anmeldung ist der Explorer manchmal so beschäftigt, dass er das Symbol ablehnt. Die Bibliothek belässt es
+    /// dabei, und die App liefe unsichtbar. Jeder neue Versuch benutzt ein neues Symbol: Hat Windows das alte trotz der Absage
+    /// angelegt, würde es ein zweites mit derselben Kennung immer wieder ablehnen.
+    /// </summary>
+    private void RetryUntilVisible()
+    {
+        Log.Warn("Tray-Symbol wurde von Windows noch nicht angenommen – neuer Versuch folgt.");
+        _retry = new DispatcherTimer { Interval = FirstRetry };
+        _retry.Tick += (_, _) =>
+        {
+            if (!_icon.IsTaskbarIconCreated) // kann inzwischen da sein: Die Bibliothek reagiert auf einen neu gestarteten Explorer
+            {
+                _icon.Dispose();
+                _icon = CreateIcon();
+                Update(_lastSnapshot, force: true);
+            }
+            if (_icon.IsTaskbarIconCreated)
+            {
+                Log.Info("Tray-Symbol angelegt.");
+                _retry.Stop();
+            }
+            else _retry.Interval = _retry.Interval * 2 < SlowestRetry ? _retry.Interval * 2 : SlowestRetry;
+        };
+        _retry.Start();
     }
 
     private EngineSnapshot _lastSnapshot = EngineSnapshot.Initial;
@@ -41,6 +82,7 @@ internal sealed class TrayController : IDisposable
         {
             EngineState.Running when snap.VirtualSlot >= 0 && snap.ActivePadCount > 0 => TrayState.Active,
             EngineState.Running or EngineState.Starting => TrayState.Idle,
+            EngineState.NoFreeSlot => TrayState.Warning,
             _ => TrayState.Problem,
         };
         bool light = ThemeManager.TaskbarIsLight();
@@ -66,6 +108,7 @@ internal sealed class TrayController : IDisposable
                 var n => Loc.F("TraySome", snap.ActivePadCount, n),
             },
             EngineState.DriverMissing => Loc.T("TrayDriver"),
+            EngineState.NoFreeSlot => Loc.T("TraySlot"),
             EngineState.Error => Loc.T("TrayError"),
             _ => Loc.T("TrayStarting"),
         };
@@ -104,6 +147,7 @@ internal sealed class TrayController : IDisposable
     public void Dispose()
     {
         ClosePopup();
+        _retry?.Stop();
         _icon.Dispose();
         _currentIcon?.Dispose();
     }

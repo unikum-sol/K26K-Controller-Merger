@@ -103,7 +103,7 @@ internal sealed class PendingUpdate(ExeSwap swap)
         try
         {
             swap.Rollback();
-            if (settings is not null) AppSettings.Write(SettingsStore.DefaultPath, settings);
+            if (settings is not null) StateFile.Write(SettingsStore.DefaultPath, settings);
             Log.Warn("Die neue Version startet nicht – die bisherige wurde wiederhergestellt.");
             Start(FailedArgument, showSettings).Dispose();
             return true;

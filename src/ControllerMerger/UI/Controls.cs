@@ -29,6 +29,12 @@ public static class Ui
     public static string? GetIcon(DependencyObject o) => (string?)o.GetValue(IconProperty);
     public static void SetIcon(DependencyObject o, string? v) => o.SetValue(IconProperty, v);
 
+    /// <summary>Was der Button angestoßen hat, läuft noch (Aussehen: Button.Primary).</summary>
+    public static readonly DependencyProperty IsBusyProperty = DependencyProperty.RegisterAttached(
+        "IsBusy", typeof(bool), typeof(Ui), new FrameworkPropertyMetadata(false));
+    public static bool GetIsBusy(DependencyObject o) => (bool)o.GetValue(IsBusyProperty);
+    public static void SetIsBusy(DependencyObject o, bool v) => o.SetValue(IsBusyProperty, v);
+
     public static readonly DependencyProperty CornerRadiusProperty = DependencyProperty.RegisterAttached(
         "CornerRadius", typeof(CornerRadius), typeof(Ui), new FrameworkPropertyMetadata(new CornerRadius(6)));
     public static CornerRadius GetCornerRadius(DependencyObject o) => (CornerRadius)o.GetValue(CornerRadiusProperty);

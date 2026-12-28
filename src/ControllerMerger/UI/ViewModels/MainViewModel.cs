@@ -20,14 +20,16 @@ internal sealed class MainViewModel : ObservableObject
     private EngineSnapshot _snapshot = EngineSnapshot.Initial;
     private DriverInfo _driver = new(DriverStatus.Unknown, null, "");
     private readonly IHideSource? _hide;
+    private readonly Action? _unblockAutostart;
 
     public MainViewModel(SettingsStore store, Action openSettings, Action exit, Action? repairDriver = null,
-        IHideSource? hide = null, IUpdateSource? updates = null, Action? showUpdates = null)
+        IHideSource? hide = null, IUpdateSource? updates = null, Action? showUpdates = null, Action? unblockAutostart = null)
     {
         _store = store;
         _hide = hide;
+        _unblockAutostart = unblockAutostart;
         Updates = new UpdateViewModel(store, updates, showUpdates ?? openSettings);
-        InstallHidHideCommand = new RelayCommand(() => _ = InstallHidHideAsync(), () => !_hideInstalling);
+        InstallHidHideCommand = new RelayCommand(() => _ = InstallHidHideAsync());
         RestartWindowsCommand = new RelayCommand(() =>
         {
             var answer = System.Windows.MessageBox.Show(Loc.T("HhRestartConfirm"), Loc.T("HhRestartButton"),
@@ -39,20 +41,21 @@ internal sealed class MainViewModel : ObservableObject
         ExitCommand = new RelayCommand(exit);
         RepairDriverCommand = new RelayCommand(() => repairDriver?.Invoke(), () => repairDriver is not null);
         Loc.Changed += OnLanguageChanged;
-        OpenLogCommand = new RelayCommand(() =>
-        {
-            try
-            {
-                Directory.CreateDirectory(Log.Directory);
-                Process.Start(new ProcessStartInfo(File.Exists(Log.FilePath) ? Log.FilePath : Log.Directory) { UseShellExecute = true });
-            }
-            catch (Exception ex) { Log.Error("Logdatei öffnen", ex); }
-        });
+        OpenLogCommand = new RelayCommand(() => Open(File.Exists(Log.FilePath) ? Log.FilePath : Log.Directory));
+        OpenLicensesCommand = new RelayCommand(() => Open(Path.Combine(AppContext.BaseDirectory, "licenses")));
+    }
+
+    /// <summary>Öffnet eine Datei oder einen Ordner so, wie es ein Doppelklick im Explorer täte.</summary>
+    private static void Open(string path)
+    {
+        try { Process.Start(new ProcessStartInfo(path) { UseShellExecute = true })?.Dispose(); }
+        catch (Exception ex) { Log.Error($"Öffnen von {path}", ex); }
     }
 
     public ICommand OpenSettingsCommand { get; }
     public ICommand ExitCommand { get; }
     public ICommand OpenLogCommand { get; }
+    public ICommand OpenLicensesCommand { get; }
     public ICommand RepairDriverCommand { get; }
     public ICommand InstallHidHideCommand { get; }
     public ICommand RestartWindowsCommand { get; }
@@ -72,21 +75,28 @@ internal sealed class MainViewModel : ObservableObject
     public bool HasActivePads => ActiveCount > 0;
 
     /// <summary>Treiber- oder Engine-Problem: Listen ausblenden, genau eine Meldung + eine Handlung zeigen.</summary>
-    public bool HasProblem => _snapshot.State is EngineState.DriverMissing or EngineState.Error;
+    public bool HasProblem => _snapshot.State is EngineState.DriverMissing or EngineState.NoFreeSlot or EngineState.Error;
     public bool ShowContent => !HasProblem;
     public bool CanRepair => _snapshot.State == EngineState.DriverMissing;
 
-    public string ProblemTitle => _snapshot.State == EngineState.DriverMissing
-        ? Loc.T("ProblemDriverTitle")
-        : Loc.T("ProblemStoppedTitle");
+    public string ProblemTitle => Loc.T(_snapshot.State switch
+    {
+        EngineState.DriverMissing => "ProblemDriverTitle",
+        EngineState.NoFreeSlot => "ProblemSlotTitle",
+        _ => "ProblemStoppedTitle",
+    });
 
-    public string ProblemText => _snapshot.State == EngineState.DriverMissing
-        ? Loc.T("ProblemDriverText")
-        : _snapshot.Message ?? Loc.T("ProblemUnknownText");
+    public string ProblemText => _snapshot.State switch
+    {
+        EngineState.DriverMissing => Loc.T("ProblemDriverText"),
+        EngineState.NoFreeSlot => Loc.T("ProblemSlotText"),
+        _ => _snapshot.Message ?? Loc.T("ProblemUnknownText"),
+    };
 
     public string StatusText => _snapshot.State switch
     {
         EngineState.DriverMissing or EngineState.Error => Loc.T("StError"),
+        EngineState.NoFreeSlot => Loc.T("StWaiting"),
         EngineState.Running when _snapshot.VirtualSlot < 0 => Loc.T("StConnecting"),
         EngineState.Running when ActiveCount > 0 => Loc.T("StActive"),
         EngineState.Running when PadCount > 0 => Loc.T("StPaused"),
@@ -97,6 +107,7 @@ internal sealed class MainViewModel : ObservableObject
     public BadgeKind StatusKind => _snapshot.State switch
     {
         EngineState.DriverMissing or EngineState.Error => BadgeKind.Danger,
+        EngineState.NoFreeSlot => BadgeKind.Warning,
         EngineState.Running when _snapshot.VirtualSlot < 0 => BadgeKind.Warning,
         EngineState.Running when ActiveCount > 0 => BadgeKind.Success,
         _ => BadgeKind.Neutral,
@@ -109,8 +120,7 @@ internal sealed class MainViewModel : ObservableObject
         EngineState.Running when ActiveCount == 0 => Loc.T("HdAllPaused"),
         EngineState.Running when ActiveCount == PadCount => ActiveCount == 1 ? Loc.T("HdOneActive") : Loc.F("HdNActive", ActiveCount),
         EngineState.Running => Loc.F("HdSomeActive", ActiveCount, PadCount),
-        EngineState.DriverMissing => Loc.T("HdDriverMissing"),
-        EngineState.Error => Loc.T("HdStopped"),
+        _ when HasProblem => Loc.T("HdNoVirtual"), // die Folge – die Ursache steht direkt darunter
         _ => Loc.T("HdStarting"),
     };
 
@@ -154,19 +164,17 @@ internal sealed class MainViewModel : ObservableObject
 
         // Pads abgleichen (Reihenfolge = Verbindungsreihenfolge, stabile Instanzen → kein Flackern).
         for (int i = Pads.Count - 1; i >= 0; i--)
-            if (!snapshot.Pads.Any(p => p.Key == Pads[i].Key))
+            if (!snapshot.Pads.Any(p => p.InstanceId == Pads[i].Id))
                 Pads.RemoveAt(i);
         foreach (var p in snapshot.Pads)
         {
-            var vm = Pads.FirstOrDefault(x => x.Key == p.Key);
+            var vm = Pads.FirstOrDefault(x => x.Id == p.InstanceId);
             if (vm is null)
             {
-                vm = new PadViewModel(p.Key, SetPadEnabled, SetPadHidden);
+                vm = new PadViewModel(p.InstanceId, SetPadEnabled, SetPadHidden);
                 Pads.Add(vm);
             }
-            // Schalterstellung aus den Einstellungen, nicht aus der Momentaufnahme: Die ist bis zu 100 ms alt, und der
-            // Schalter würde direkt nach dem Klick kurz zurückspringen.
-            vm.Update(p, !S.DisabledDevices.Contains(p.Key), _hide?.Get(p.Key), HideStatus, S.HiddenDevices);
+            vm.Update(p, _hide?.Get(p.InstanceId), HideStatus, S);
         }
         for (int i = 0; i < Pads.Count; i++) Pads[i].IsFirst = i == 0;
 
@@ -188,41 +196,46 @@ internal sealed class MainViewModel : ObservableObject
         nameof(VirtualDetail), nameof(PlayerText), nameof(PadsSummary), nameof(RateText), nameof(SdlVersionText),
     ];
 
-    private void SetPadEnabled(string key, bool enabled) => _store.Update(s =>
-    {
-        s.DisabledDevices.Remove(key);
-        if (!enabled) s.DisabledDevices.Add(key);
-    });
+    private void SetPadEnabled(PadIdentity pad, bool enabled) => _store.Update(s => PadPreferences.SetPaused(s, pad, !enabled));
 
-    private void SetPadHidden(string instanceId, bool hidden) => _store.Update(s =>
-    {
-        s.HiddenDevices.RemoveAll(id => string.Equals(id, instanceId, StringComparison.OrdinalIgnoreCase));
-        if (hidden) s.HiddenDevices.Add(instanceId);
-    });
+    private void SetPadHidden(PadIdentity pad, bool hidden) => _store.Update(s => PadPreferences.SetHidden(s, pad, hidden));
 
     // ------------------------------------------------------------------ Verstecken (HidHide)
 
-    private bool _hideInstalling;
-    private string? _hideInstallStep;
+    private InstallPhase? _hidePhase; // null: gerade keine Installation
     private string? _hideInstallError;
 
     private HidHideStatus HideStatus => _hide?.Status ?? HidHideStatus.Unknown;
 
     /// <summary>HidHide fehlt → Karte mit Erklärung und "HidHide installieren".</summary>
-    public bool ShowHideSetup => HasPads && (HideStatus == HidHideStatus.NotInstalled || _hideInstalling);
+    public bool ShowHideSetup => HasPads && (HideStatus == HidHideStatus.NotInstalled || HideInstalling);
 
     /// <summary>Installiert, aber erst nach einem Neustart aktiv.</summary>
-    public bool ShowHideRestart => HasPads && HideStatus == HidHideStatus.RestartRequired && !_hideInstalling;
+    public bool ShowHideRestart => HasPads && HideStatus == HidHideStatus.RestartRequired && !HideInstalling;
 
     /// <summary>HidHide ist vorhanden, Verstecken klappt aber gerade nicht (belegt, Speicherort, gesperrt).</summary>
-    public bool ShowHideProblem => HasPads && !_hideInstalling &&
+    public bool ShowHideProblem => HasPads && !HideInstalling &&
         (HideStatus == HidHideStatus.Busy || HideStatus == HidHideStatus.Ready && _hide?.ProblemKey is not null);
 
-    public string HideProblemText => Loc.T(_hide?.ProblemKey ?? "HhProblemBusy");
+    /// <summary>Ohne Merkdatei kommt nur nichts Neues dazu: Was schon versteckt ist, bleibt es und lässt sich wieder zeigen.</summary>
+    public string HideProblemTitle => Loc.T(_hide?.ProblemKey == HideService.JournalProblem ? "HhProblemJournalTitle" : "HhProblemTitle");
 
-    public bool HideInstalling => _hideInstalling;
+    public string HideProblemText => Loc.F(_hide?.ProblemKey ?? "HhProblemBusy", StateDrive);
 
-    public string HideInstallButtonText => _hideInstallStep ?? Loc.T("HhInstall");
+    /// <summary>Laufwerk, auf dem die Merkdatei liegt ("C:").</summary>
+    private static string StateDrive => Path.GetPathRoot(Log.Directory)!.TrimEnd('\\');
+
+    public bool HideInstalling => _hidePhase is not null;
+    public bool HideInstallerOpen => _hidePhase == InstallPhase.AlreadyOpen;
+
+    public string HideInstallButtonText => Loc.T(_hidePhase switch
+    {
+        null => "HhInstall",
+        InstallPhase.Download => "BtnDownloading",
+        InstallPhase.Verify => "BtnVerifying",
+        InstallPhase.Install => "BtnInstalling",
+        _ => "BtnWaiting",
+    });
 
     public string? HideInstallError => _hideInstallError;
     public bool HasHideInstallError => _hideInstallError is not null;
@@ -238,44 +251,36 @@ internal sealed class MainViewModel : ObservableObject
 
     public bool HidHideOk => HideStatus == HidHideStatus.Ready;
 
-    /// <summary>Erklärung zum Verstecken nur, wenn es auch nutzbar ist.</summary>
-    public bool ShowHideFootnote => HasPads && HideStatus == HidHideStatus.Ready;
+    /// <summary>Erklärung zum Verstecken nur, wenn es auch einen Schalter dafür gibt.</summary>
+    public bool ShowHideFootnote => Pads.Any(p => p.ShowHideSwitch);
 
     private static readonly string[] HideProperties =
     [
-        nameof(ShowHideSetup), nameof(ShowHideRestart), nameof(ShowHideProblem), nameof(HideProblemText),
-        nameof(HideInstalling), nameof(HideInstallButtonText), nameof(HideInstallError), nameof(HasHideInstallError),
+        nameof(ShowHideSetup), nameof(ShowHideRestart), nameof(ShowHideProblem), nameof(HideProblemTitle), nameof(HideProblemText),
+        nameof(HideInstalling), nameof(HideInstallerOpen), nameof(HideInstallButtonText), nameof(HideInstallError), nameof(HasHideInstallError),
         nameof(HidHideStatusText), nameof(HidHideOk), nameof(ShowHideFootnote),
     ];
 
     /// <summary>Neue Infos vom HideService (auf dem UI-Thread aufrufen).</summary>
     public void RefreshHide() => Update(_snapshot);
 
-    private void SetInstallStep(string? step)
+    /// <summary>Öffentlich für den Screenshot-Modus.</summary>
+    public void SetHidePhase(InstallPhase? phase)
     {
-        _hideInstallStep = step;
+        _hidePhase = phase;
         foreach (var name in HideProperties) Raise(name);
     }
 
     /// <summary>Gleicher abgesicherter Ablauf wie bei ViGEmBus: Download, SHA-256 + Signatur, Installation mit UAC.</summary>
     private async Task InstallHidHideAsync()
     {
-        if (_hideInstalling) return;
-        _hideInstalling = true;
+        if (HideInstalling) return;
         _hideInstallError = null;
-        CommandManager.InvalidateRequerySuggested();
-        string? installer = null;
+        SetHidePhase(InstallPhase.Download); // sofort: Ein zweiter Klick darf nichts mehr starten
         try
         {
-            SetInstallStep(Loc.T("BtnDownloading"));
-            installer = await DriverInstaller.DownloadAsync(InstallerSpec.HidHide, new Progress<double>(_ => { }), CancellationToken.None);
-            SetInstallStep(Loc.T("BtnVerifying"));
-            await Task.Run(() => DriverInstaller.Verify(InstallerSpec.HidHide, installer));
-            SetInstallStep(Loc.T("BtnInstalling"));
-            int code = await DriverInstaller.RunElevatedAsync(InstallerSpec.HidHide, installer, CancellationToken.None);
-            if (code == DriverInstaller.ExitUserCancel)
-                _hideInstallError = Loc.T("ErrInstallerCancelled");
-            else if (code is not (DriverInstaller.ExitSuccess or DriverInstaller.ExitRebootRequired or DriverInstaller.ExitRebootInitiated))
+            int? code = await DriverInstaller.InstallAsync(InstallerSpec.HidHide, phase => SetHidePhase(phase));
+            if (code is not (null or DriverInstaller.ExitSuccess or DriverInstaller.ExitRebootRequired or DriverInstaller.ExitRebootInitiated))
                 _hideInstallError = Loc.F("HhInstallFailed", code);
         }
         catch (SetupCancelledException ex) { _hideInstallError = ex.Message; }
@@ -296,10 +301,7 @@ internal sealed class MainViewModel : ObservableObject
         }
         finally
         {
-            DriverInstaller.Cleanup(installer);
-            _hideInstalling = false;
-            SetInstallStep(null);
-            CommandManager.InvalidateRequerySuggested();
+            SetHidePhase(null);
         }
 
         // Der Treiber braucht nach der Installation evtl. ein paar Sekunden, bis sein Steuergerät erreichbar ist.
@@ -356,11 +358,37 @@ internal sealed class MainViewModel : ObservableObject
         set => Change(s => s.RumbleEnabled = value, nameof(RumbleEnabled));
     }
 
+    private bool _autostartBlocked;
+
+    /// <summary>Im Task-Manager oder in den Windows-Einstellungen abgeschaltet: Windows übergeht den Autostart der App.</summary>
+    public bool AutostartBlocked
+    {
+        get => _autostartBlocked;
+        set
+        {
+            if (_autostartBlocked == value) return;
+            _autostartBlocked = value;
+            Raise(nameof(Autostart));
+            Raise(nameof(AutostartDescription));
+        }
+    }
+
+    /// <summary>Zeigt, was wirklich passiert – nicht nur, was in der App eingestellt ist. Einschalten hebt auch die Sperre auf.</summary>
     public bool Autostart
     {
-        get => S.Autostart;
-        set => Change(s => s.Autostart = value, nameof(Autostart));
+        get => S.Autostart && !AutostartBlocked;
+        set
+        {
+            if (value && AutostartBlocked)
+            {
+                _unblockAutostart?.Invoke();
+                AutostartBlocked = false;
+            }
+            Change(s => s.Autostart = value, nameof(Autostart), nameof(AutostartDescription));
+        }
     }
+
+    public string AutostartDescription => Loc.T(S.Autostart && AutostartBlocked ? "GenAutostartBlocked" : "GenAutostartDesc");
 
     public ThemePreference Theme
     {

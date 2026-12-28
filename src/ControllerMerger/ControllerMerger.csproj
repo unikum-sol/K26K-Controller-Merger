@@ -37,9 +37,30 @@
   <ItemGroup>
     <!-- Offizielles SDL 3.4.x (zlib-Lizenz), gepinnt über tools/fetch-sdl.ps1 -->
     <Content Include="..\..\lib\SDL3\SDL3.dll" Link="SDL3.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="..\..\lib\SDL3\LICENSE.txt" Link="licenses\SDL3-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Resource Include="Assets\AppIcon.ico" Condition="Exists('Assets\AppIcon.ico')" />
   </ItemGroup>
+
+  <ItemGroup>
+    <!-- Lizenztexte aller Bestandteile, in der App über "Lizenzen öffnen" zu erreichen -->
+    <Content Include="..\..\LICENSE" Link="licenses\LICENSE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="..\..\THIRD-PARTY-NOTICES.txt" Link="licenses\THIRD-PARTY-NOTICES.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="..\..\lib\SDL3\LICENSE.txt" Link="licenses\SDL3-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!--
+    Die Lizenztexte der mitgelieferten .NET-Laufzeit kommen aus ihren eigenen Paketen: So passen sie immer zur verwendeten
+    Version. Das SDK löst auch ASP.NET Core auf, das steckt aber nicht im Programm. Erwartet werden drei Dateien
+    (siehe THIRD-PARTY-NOTICES.txt).
+  -->
+  <Target Name="AddRuntimeLicenses" AfterTargets="ComputeResolvedFilesToPublishList" Condition="'$(SelfContained)' == 'true'">
+    <ItemGroup>
+      <LicensedPack Include="@(ResolvedRuntimePack)" Condition="'%(FrameworkName)' != 'Microsoft.AspNetCore.App'" />
+      <RuntimeLicense Include="%(LicensedPack.PackageDirectory)\LICENSE*;%(LicensedPack.PackageDirectory)\THIRD-PARTY-NOTICES*"
+                      Framework="%(LicensedPack.FrameworkName)" />
+      <ResolvedFileToPublish Include="@(RuntimeLicense)" RelativePath="licenses\%(RuntimeLicense.Framework)-%(RuntimeLicense.Filename).txt" CopyToPublishDirectory="PreserveNewest" />
+    </ItemGroup>
+    <Error Condition="'@(RuntimeLicense->Count())' != '3'" Text="Drei Lizenztexte der .NET-Laufzeit erwartet, gefunden: @(RuntimeLicense)" />
+  </Target>
 
   <ItemGroup>
     <Using Include="System.IO" />

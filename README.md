@@ -17,7 +17,8 @@
 - **Rumble** from games is forwarded to all active controllers.
 - **Pause individual controllers:** they stay connected but no longer steer.
 - **Hide controllers from games:** one switch per controller hides it from games and other apps through [HidHide](https://github.com/nefarius/HidHide) while the app is running, so games only see the merged controller and never react twice. K26K Controller Merger keeps reading hidden controllers. If HidHide is missing, the app installs it on request (pinned version 1.5.230, verified by SHA-256 and digital signature).
-- **Supported controllers:** XInput (Xbox 360/One/Series), DualShock 4, DualSense, Switch Pro, Joy-Cons, generic DirectInput/HID gamepads, and Switch 2 controllers (see below).
+- **Remembers every controller:** whether it is paused or hidden still applies after reconnecting it or restarting the PC. See [Recognizing controllers](#recognizing-controllers).
+- **Supported controllers:** XInput (Xbox 360/One/Series), DualShock 4, DualSense, Switch Pro, Joy-Cons, and generic DirectInput/HID gamepads.
 - **Low latency:** polling every 1, 2, 4 (default) or 8 ms with a high-resolution timer, at about 0.03 % CPU when idle (measured).
 - **Tray app:** right-click shows the status, double-click opens the settings. Light and dark mode follow Windows.
 - **German and English UI**, switchable live in the settings. The default follows the Windows display language.
@@ -28,14 +29,16 @@
 
 K26K Controller Merger is a natural fit when you stream games from your Windows PC with [Sunshine](https://github.com/LizardByte/Sunshine) (host) to [Moonlight](https://moonlight-stream.org) (client, e.g. on a TV, tablet or handheld):
 
-- **Streamed and local controllers become one.** Sunshine turns every controller connected to a Moonlight client into its own virtual gamepad on the host (Xbox 360 by default). K26K Controller Merger picks these up like any other controller and merges them with the controllers plugged into the PC. Someone in the living room on Moonlight and someone at the PC can then steer the same character together, perfect for helping out without handing over the controller.
-- **Single-player games only listen to player 1.** If two Moonlight users (or one streamed and one local controller) play, many games react to only one of them. Because the merged virtual controller is a single device, both inputs reach the game no matter which controller the game picks up.
-- **No extra driver.** Sunshine on Windows already uses ViGEmBus for gamepad emulation. If it is installed, the setup wizard detects it and skips the driver installation.
-- **Steady controller for the game.** Moonlight clients connect and disconnect while the merged controller stays put. Games don't lose their controller when a streaming session ends or a pad reconnects, and controller order in Windows doesn't matter anymore.
+- **Streamed and local controllers become one.** Sunshine turns every controller connected to a Moonlight client into its own virtual gamepad on the host (an Xbox controller by default). K26K Controller Merger picks these up like any other controller and merges them with the controllers plugged into the PC. Someone in the living room on Moonlight and someone at the PC can then steer the same character together, perfect for helping out without handing over the controller.
+- **Single-player games often react to only one controller.** If two Moonlight users (or one streamed and one local controller) play, only one of them steers. The merged controller carries the input of both, so both steer as soon as the game uses the merged controller. The tips below make sure it does.
+- **One driver for both.** Sunshine can use ViGEmBus for its gamepads, too. If it is already installed, the setup wizard detects it and skips the driver installation.
+- **Steady controller for the game.** Moonlight clients connect and disconnect while the merged controller stays put. Games don't lose their controller when a streaming session ends or a pad reconnects.
 - **Low overhead on the streaming host.** About 0.03 % CPU when idle and a 4 ms default polling interval add practically nothing to encoding load or input latency.
 
-**Tip:** the game may see Sunshine's per-client controllers in addition to the merged one. Turn on **Hide** for them in the overview: games then only see the merged controller, while K26K Controller Merger keeps reading them. Restart a game that was already running so it notices. Note that XInput has 4 slots in total: Sunshine's controllers, local Xbox controllers and the merged controller share them.
-
+**Tips:**
+- The game may see Sunshine's per-client controllers in addition to the merged one. Turn on **Hide** for them in the overview: games then only see the merged controller, while K26K Controller Merger keeps reading them. Restart a game that was already running so it notices.
+- Some games only listen to player 1. Turn on *Start with Windows*: the merged controller is then usually there first and becomes player 1.
+- Windows supports at most four Xbox controllers at a time. Sunshine's controllers, local Xbox controllers and the merged controller share these four slots.
 
 ## Installation (users)
 
@@ -44,7 +47,7 @@ K26K Controller Merger is a natural fit when you stream games from your Windows 
    - downloads it from GitHub (pinned version **1.22.0**),
    - verifies it by **SHA-256 and digital signature** (Nefarius Software Solutions e.U.),
    - installs it with administrator rights (Windows will ask).
-3. If Windows asks for a restart, K26K Controller Merger starts again automatically afterwards.
+3. If Windows asks for a restart, K26K Controller Merger starts again automatically afterwards. If you closed the setup window during the installation, start the app again: it continues where it was.
 4. Done: the icon appears in the notification area of the taskbar.
 
 If the driver is missing or broken on a later start, a repair view with step-by-step solutions opens.
@@ -55,11 +58,12 @@ If the driver is missing or broken on a later start, a repair view with step-by-
 |---|---|
 | **Right-click** the tray icon | Status popup: virtual controller, connected controllers, available update, quit |
 | **Double-click** the tray icon | Settings |
-| Starting the EXE a second time | Opens the settings of the running instance |
+| Starting the EXE a second time | Opens the settings of the running app |
 
 **Tray icon:**
 - Filled green dot: controllers are steering.
 - Ring: ready, no active controller.
+- Yellow dot with "!": waiting, because all four Xbox slots of Windows are taken. It continues by itself.
 - Red dot with "!": a problem, e.g. a missing driver.
 
 ### Settings
@@ -68,9 +72,19 @@ If the driver is missing or broken on a later start, a repair view with step-by-
 |---|---|
 | Overview | Virtual controller status, "controlled by", list of all controllers with switches to pause ("Use input") or hide ("Hide") each one |
 | Input | Stick merge mode, dead zone (sticks/triggers), invert axes, polling interval |
-| General | Updates (check now, automatic check), forward rumble, start with Windows, color scheme, language (Deutsch/English), technical details (including the HidHide status), help, log file |
+| General | Updates (check now, automatic check), forward rumble, start with Windows (also shows if this is turned off in Windows), color scheme, language (Deutsch/English), technical details (including the HidHide status), help, log file, licenses |
 
 Settings are stored in `%APPDATA%\K26KControllerMerger\settings.json`, the log in `%LOCALAPPDATA%\K26KControllerMerger\log.txt`. While controllers are hidden, `%LOCALAPPDATA%\K26KControllerMerger\hidhide.json` records which HidHide entries the app added, so they can be removed reliably.
+
+### Recognizing controllers
+
+The switches "Use input" and "Hide" belong to one particular controller and still apply when it reconnects. How the app recognizes it depends on the controller:
+
+- **PlayStation and Switch controllers** are the same controller over cable and Bluetooth.
+- **Xbox controllers** are recognized separately for each way of connecting them. Set the switches once with the cable and once wirelessly.
+- **Controllers without an ID of their own** are recognized by the USB port. In another port, they count as new.
+
+After an update from version 1.4 or earlier, check the "Use input" switches once: Xbox controllers were remembered by their player number until then.
 
 ### Hiding controllers
 
@@ -79,6 +93,7 @@ Settings are stored in `%APPDATA%\K26KControllerMerger\settings.json`, the log i
 - Games, Steam and other apps that were already running keep seeing a controller until you restart them.
 - When you switch to another Windows user without signing out, the app pauses and makes your controllers visible until you come back.
 - The app never hides its own virtual controller and never touches HidHide entries made by you or other tools.
+- After a crash or a power failure, the next start of the app takes over its own HidHide entries, so no controller stays hidden for good.
 - A controller that can't be identified reliably (for example several pads on one wireless receiver) shows "Can't be hidden" instead of the switch.
 
 ### Updates
@@ -110,7 +125,7 @@ dotnet test tests/ControllerMerger.Tests
 dotnet publish src/ControllerMerger -c Release -o artifacts/publish
 ```
 
-The result is `artifacts/publish/K26KControllerMerger.exe`, a self-contained single-file EXE (≈ 73 MB, compressed) with SDL3 included.
+The result is `artifacts/publish/K26KControllerMerger.exe`, a self-contained single-file EXE (≈ 74 MB, compressed) with SDL3 included.
 
 ### Developer modes
 
@@ -143,18 +158,20 @@ powershell -ExecutionPolicy Bypass -File tools/fetch-sdl.ps1
 |---|---|
 | **A game reacts twice** | The game sees the real controllers in addition to the virtual one. Select the virtual Xbox 360 controller in the game, or turn on **Hide** for the real controllers in the overview and restart the game. |
 | A hidden controller still works in a game | The game (or Steam) was already running when you hid it. Restart the game or Steam. |
+| A game doesn't react at all | Some games only listen to player 1. The overview shows which player the merged controller is: Windows numbers Xbox controllers in the order they connect. Quit the app, turn off or unplug all Xbox controllers, start the app and connect them again. |
 | "HidHide is busy" | The HidHide configuration app is open. Close it; the app continues automatically. |
+| "Can't hide anything new right now" | The app can't write `hidhide.json`, because the drive is full or another program is blocking the file. Free up space or restart Windows; the app continues automatically. Controllers that are already hidden stay hidden. |
 | Controllers stay hidden after the app was force-closed | Start K26K Controller Merger again and quit it from the tray icon: it then removes its own HidHide entries. |
 | PlayStation/Switch controller not detected while Steam is running | Steam Input or DS4Windows can hold the device exclusively. Disable Steam Input for that device or close the other tool. |
+| A controller doesn't appear in the overview | SDL doesn't know its button layout yet. Look up your controller in the [community database](https://github.com/mdqinc/SDL_GameControllerDB), which also explains how to create a new entry. Save its line as the Windows environment variable `SDL_GAMECONTROLLERCONFIG`, then sign out of Windows and in again. |
 | "The controller driver is not running" | Restart Windows. Then reinstall the driver from the wizard and check whether Memory Integrity or an antivirus is blocking it. |
-| More than 3 Xbox controllers | XInput only has 4 slots, and the virtual controller uses one of them. |
+| "All four Xbox slots are taken" | Windows supports at most four Xbox controllers at a time, and the merged controller needs one of these slots. Virtual controllers from other apps count too, e.g. from Sunshine or DS4Windows. Turn off or unplug an Xbox controller; the app continues automatically. Three Xbox controllers and any number of other controllers work together. |
+| The app doesn't start with Windows | It may be turned off in Task Manager or the Windows settings under *Startup apps*. *General → Start with Windows* then shows "Off"; turning it on there is enough. |
+| "K26K Controller Merger is already running" | The running app was started as administrator, so a normal start can't open its window. Double-click the tray icon instead. |
 | "The app can't replace itself in this folder" | The EXE is in a folder you can't write to, e.g. `C:\Program Files`. Replace it by hand, or move the app to a folder such as `%LOCALAPPDATA%\Programs\K26K Controller Merger\`. |
 | "The new version doesn't start" after an update | The previous version keeps running. An antivirus may be blocking the new EXE: allow it there and try again, or download it from the release page. The log file has the details. |
 | No Windows notification about a new version | Notifications are turned off in Windows (*Settings → System → Notifications*). The hint in the status popup and the settings appears anyway. |
 | SmartScreen warning | The EXE is not code-signed. |
-
-### Switch 2 controllers
-SDL 3.4 includes a HIDAPI driver for Switch 2 controllers, and K26K Controller Merger enables it. According to the SDL release notes, wired support requires libusb. On Windows that means a `libusb-1.0.dll` next to the EXE and a WinUSB driver for the device.
 
 ## Architecture and decisions
 
@@ -163,6 +180,7 @@ SDL 3.4 includes a HIDAPI driver for Switch 2 controllers, and K26K Controller M
 - [Design council](docs/council/design-council.md): three iteration rounds until every member rated 9/10
 - [Version 1.3: hiding controllers](docs/council/v1.3-hide-controllers.md): architecture and design council for the HidHide integration
 - [Version 1.4: updates](docs/council/v1.4-updates.md): architecture and design council for the update function
+- [Version 1.4.1: fixes](docs/council/v1.4.1-fixes.md): recognizing controllers, reliable hiding, four Xbox slots, driver setup
 - [Releasing](docs/RELEASING.md): release workflow, what installed apps rely on, code signing
 
 **In short:**
@@ -178,8 +196,11 @@ K26K Controller Merger is licensed under the [GNU Affero General Public License 
 
 ### Third-party components
 
+The license texts are included in the EXE: *General → Open licenses* shows them. See also [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).
+
 | Component | License |
 |---|---|
+| [.NET 10 and WPF](https://github.com/dotnet) | MIT |
 | [SDL 3](https://libsdl.org) | zlib |
 | [Nefarius.ViGEm.Client](https://github.com/nefarius/ViGEm.NET) | MIT |
 | [Hardcodet.NotifyIcon.Wpf](https://github.com/hardcodet/wpf-notifyicon) | MIT |

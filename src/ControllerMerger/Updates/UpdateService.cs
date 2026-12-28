@@ -4,6 +4,7 @@ using ControllerMerger.Core;
 using ControllerMerger.Core.Updates;
 using ControllerMerger.Interop;
 using ControllerMerger.Services;
+using ControllerMerger.Setup;
 
 namespace ControllerMerger.Updates;
 
@@ -147,6 +148,7 @@ internal sealed class UpdateService : IUpdateSource, IDisposable
     {
         try
         {
+            DriverInstaller.RemoveLeftovers();
             if (!ExtractionGuard.IsSingleFile) return;
             ExeSwap.CleanUp(Environment.ProcessPath!, DateTime.UtcNow);
             ExtractionGuard.RemoveOldVersions();

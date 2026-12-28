@@ -30,6 +30,24 @@ internal static unsafe partial class Native
     [LibraryImport("avrt.dll", SetLastError = true)][return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool AvRevertMmThreadCharacteristics(nint handle);
 
+    // ---------- XInput ----------
+    private const uint XInputSlots = 4;
+    private const uint ErrorDeviceNotConnected = 1167;
+
+    [StructLayout(LayoutKind.Sequential, Size = 16)]
+    private struct XInputState;
+
+    [LibraryImport("xinput1_4.dll")]
+    private static partial uint XInputGetState(uint slot, out XInputState state);
+
+    /// <summary>Ist einer der vier Plätze, die Windows für Xbox-Controller hat, noch frei?</summary>
+    public static bool HasFreeXInputSlot()
+    {
+        for (uint slot = 0; slot < XInputSlots; slot++)
+            if (XInputGetState(slot, out _) == ErrorDeviceNotConnected) return true;
+        return false;
+    }
+
     // ---------- DWM: abgerundete Ecken (Win11), dunkle Rahmen ----------
     public const int DwmwaUseImmersiveDarkMode = 20;
     public const int DwmwaWindowCornerPreference = 33;
@@ -68,7 +86,19 @@ internal static unsafe partial class Native
     public const uint MonitorDefaultToNearest = 2;
     public static readonly nint HwndTopmost = -1;
     public const uint SwpNoSize = 0x0001;
+    public const uint SwpNoMove = 0x0002;
     public const uint SwpNoActivate = 0x0010;
+
+    /// <summary>Windows kündigt eine neue Position oder Größe an; beides lässt sich hier noch ändern.</summary>
+    public const int WmWindowPosChanging = 0x0046;
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct WindowPos
+    {
+        public nint Hwnd, InsertAfter;
+        public int X, Y, Cx, Cy;
+        public uint Flags;
+    }
 
     [LibraryImport("user32.dll")][return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool GetCursorPos(out Point point);

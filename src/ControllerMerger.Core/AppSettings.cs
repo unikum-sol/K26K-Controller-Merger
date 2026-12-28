@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using ControllerMerger.Core.Updates;
@@ -42,7 +41,7 @@ public sealed class AppSettings
     /// <summary>Wurde die Ersteinrichtung (ViGEmBus) einmal erfolgreich abgeschlossen?</summary>
     public bool SetupCompleted { get; set; }
 
-    /// <summary>Geräteschlüssel der Controller, deren Eingaben NICHT übernommen werden.</summary>
+    /// <summary>Kennungen der Controller, deren Eingaben NICHT übernommen werden (siehe <see cref="PadPreferences"/>).</summary>
     public List<string> DisabledDevices { get; set; } = [];
 
     /// <summary>
@@ -50,6 +49,12 @@ public sealed class AppSettings
     /// (nur solange die App läuft).
     /// </summary>
     public List<string> HiddenDevices { get; set; } = [];
+
+    /// <summary>
+    /// Versteckte Controller mit Bluetooth-Adresse: Adresse → alle Geräteinstanz-IDs, unter denen Windows sie bisher geführt
+    /// hat. So bleibt ein Controller auch nach dem Wechsel zwischen Kabel und Bluetooth versteckt.
+    /// </summary>
+    public Dictionary<string, List<string>> HiddenControllers { get; set; } = [];
 
     /// <summary>Abstand der automatischen Update-Suche in Tagen, 0 = aus (siehe <see cref="UpdatePolicy.IntervalDays"/>).</summary>
     public int UpdateIntervalDays { get; set; } = UpdatePolicy.DefaultIntervalDays;
@@ -70,6 +75,12 @@ public sealed class AppSettings
         set => UpdateLastCheck = value?.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
     }
 
+    /// <summary>
+    /// Die Datei war gesperrt, dies sind Standardwerte. Das nächste Speichern würde die echten Einstellungen überschreiben.
+    /// </summary>
+    [JsonIgnore]
+    public bool IsUnread { get; private init; }
+
     public AppSettings Normalize()
     {
         StickDeadzonePercent = Math.Clamp(StickDeadzonePercent, 0, 40);
@@ -79,11 +90,16 @@ public sealed class AppSettings
         if (Language is { } lang && !Enum.IsDefined(lang)) Language = null;
         if (!PollingIntervals.Contains(PollingIntervalMs)) PollingIntervalMs = 4;
         if (!UpdatePolicy.IntervalDays.Contains(UpdateIntervalDays)) UpdateIntervalDays = UpdatePolicy.DefaultIntervalDays;
-        DisabledDevices = (DisabledDevices ?? []).Where(k => !string.IsNullOrWhiteSpace(k)).Distinct().ToList();
-        HiddenDevices = (HiddenDevices ?? []).Where(k => !string.IsNullOrWhiteSpace(k))
-            .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        DisabledDevices = Clean(Clean(DisabledDevices).Select(PadIdentity.Upgrade));
+        HiddenDevices = Clean(HiddenDevices);
+        HiddenControllers = new((HiddenControllers ?? []).Where(c => Clean(c.Value).Count > 0)
+            .DistinctBy(c => c.Key, StringComparer.OrdinalIgnoreCase)
+            .Select(c => KeyValuePair.Create(c.Key, Clean(c.Value))), StringComparer.OrdinalIgnoreCase);
         return this;
     }
+
+    private static List<string> Clean(IEnumerable<string>? entries) =>
+        (entries ?? []).Where(e => !string.IsNullOrWhiteSpace(e)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
 
     public MergeOptions ToMergeOptions() => new()
     {
@@ -108,45 +124,24 @@ public sealed class AppSettings
 
     /// <summary>
     /// Lädt die Einstellungen; fehlende oder defekte Dateien ergeben Standardwerte. Eine defekte Datei bleibt als
-    /// "settings.json.bad" erhalten, weil das nächste Speichern sie sonst überschreiben würde.
+    /// "settings.json.bad" erhalten, weil das nächste Speichern sie sonst überschreiben würde. Eine gesperrte erst später
+    /// (siehe <see cref="IsUnread"/>).
     /// </summary>
     public static AppSettings Load(string path)
     {
-        // Ist die Datei nur kurz gesperrt (Virenscanner, Datensicherung), wird gewartet: Mit Standardwerten weiterzumachen
-        // hieße, die echten Einstellungen beim nächsten Speichern zu verlieren.
-        for (int attempt = 1; ; attempt++)
+        try
         {
-            try
+            if (StateFile.Read(path) is { } json)
             {
-                if (!File.Exists(path)) break;
-                if (TryParse(File.ReadAllText(path)) is { } settings) return settings;
-                File.Copy(path, path + ".bad", overwrite: true);
-                break;
+                if (TryParse(json) is { } settings) return settings;
+                StateFile.KeepCopy(path);
             }
-            catch (IOException) when (attempt < 20) { Thread.Sleep(100); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { break; }
         }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return new AppSettings { IsUnread = true }.Normalize(); }
         return new AppSettings().Normalize();
     }
 
-    /// <summary>
-    /// Atomar speichern (temp-Datei + Replace), damit ein Absturz nie eine halbe Datei hinterlässt. Der Inhalt wird vor
-    /// dem Umbenennen auf den Datenträger geschrieben – nach einem Stromausfall wäre die Datei sonst eventuell leer.
-    /// </summary>
-    public void Save(string path) => Write(path, ToJson());
-
-    /// <inheritdoc cref="Save"/>
-    public static void Write(string path, string json)
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        var tmp = path + ".tmp";
-        using (var stream = File.Create(tmp))
-        {
-            stream.Write(Encoding.UTF8.GetBytes(json));
-            stream.Flush(flushToDisk: true);
-        }
-        File.Move(tmp, path, overwrite: true);
-    }
+    public void Save(string path) => StateFile.Write(path, ToJson());
 }
 
 /// <summary>

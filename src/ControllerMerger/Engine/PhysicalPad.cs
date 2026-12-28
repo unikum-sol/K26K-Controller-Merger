@@ -8,9 +8,19 @@ internal sealed class PhysicalPad
 {
     private const ushort VidNintendo = 0x057E;
 
+    /// <summary>Laufende Nummer von SDL: neu bei jedem Verbinden, nicht zu verwechseln mit <see cref="DeviceId"/>.</summary>
     public required uint InstanceId { get; init; }
     public required nint Handle { get; init; }
     public required string Key { get; set; }
+
+    /// <summary>Bluetooth-Adresse, falls der Controller sie meldet (siehe <see cref="PadIdentity.Address"/>).</summary>
+    public required string? Address { get; set; }
+
+    /// <summary>Geräteinstanz-ID von Windows; kommt kurz nach dem Verbinden vom HidHide-Worker.</summary>
+    public string? DeviceId { get; set; }
+
+    public PadIdentity Identity => new(Key, Address, DeviceId);
+
     public required string RawName { get; init; }
     public required PadKind Kind { get; init; }
     public required ConnectionKind Connection { get; init; }
@@ -29,7 +39,15 @@ internal sealed class PhysicalPad
     /// <summary>Ist das unser eigener virtueller Controller (oder noch nicht sicher ausgeschlossen)?</summary>
     public bool IsSelf { get; set; }
 
-    public static unsafe PhysicalPad? Open(uint id)
+    /// <summary>"Mitsteuern" ist ausgeschaltet.</summary>
+    public bool Paused { get; set; }
+
+    /// <summary>Könnte pausiert sein, ist aber noch nicht erkannt: Eingaben kurz zurückhalten (bis <see cref="IdentifyUntil"/>).</summary>
+    public bool Identifying { get; set; }
+    public long IdentifyUntil { get; set; }
+
+    /// <param name="identifyUntil">Siehe <see cref="Identifying"/> (Zeit nach <see cref="Environment.TickCount64"/>).</param>
+    public static unsafe PhysicalPad? Open(uint id, long identifyUntil)
     {
         nint h = Sdl.SDL_OpenGamepad(id);
         if (h == 0)
@@ -83,8 +101,9 @@ internal sealed class PhysicalPad
             Vendor = vid,
             Product = pid,
             DevicePath = path,
-            // Stabiler Schlüssel für "Eingaben übernehmen": Typ (GUID) + Seriennummer bzw. Gerätepfad.
             Key = $"{guidText}|{serial ?? path ?? ("slot" + slot)}",
+            Address = PadIdentity.ParseAddress(serial),
+            IdentifyUntil = identifyUntil,
         };
         pad.RefreshPower();
         return pad;
@@ -92,7 +111,8 @@ internal sealed class PhysicalPad
 
     private static PadKind Classify(Sdl.GamepadType type, ushort vid, ushort pid, string name)
     {
-        // Switch-2-Controller (Pro Controller 2, Joy-Con 2, NSO GameCube) – SDL 3.4 HIDAPI-Treiber, experimentell.
+        // Switch-2-Controller (Pro Controller 2, Joy-Con 2, NSO GameCube). Ihren Treiber enthält SDL nur, wenn es mit libusb
+        // gebaut ist; die offizielle Windows-DLL ist das nicht und erkennt diese Controller deshalb bisher nicht.
         if (vid == VidNintendo && pid is 0x2066 or 0x2067 or 0x2069 or 0x2073)
             return pid == 0x2073 ? PadKind.GameCube : PadKind.Switch2;
         if (name.Contains("Switch 2", StringComparison.OrdinalIgnoreCase)) return PadKind.Switch2;
@@ -169,7 +189,7 @@ internal sealed class PhysicalPad
 
     public void Close() => Sdl.SDL_CloseGamepad(Handle);
 
-    public PadSnapshot ToSnapshot(bool enabled) => new(
+    public PadSnapshot ToSnapshot() => new(
         Key, InstanceId, PadNames.Friendly(Kind, RawName), RawName, Kind, Connection,
-        BatteryPercent, Charging, HasRumble, enabled, XInputSlot, Vendor, Product, DevicePath, IsXInput);
+        BatteryPercent, Charging, HasRumble, !Paused, XInputSlot, Vendor, Product, DevicePath, IsXInput, Address);
 }

@@ -96,16 +96,20 @@
         </StackPanel>
 
         <!-- Problem: eine Meldung, eine Handlung -->
-        <StackPanel Margin="18,16,18,16" Visibility="{Binding HasProblem, Converter={StaticResource BoolToVis}}">
-          <StackPanel Orientation="Horizontal">
-            <TextBlock Style="{StaticResource Icon}" Text="&#xE7BA;" FontSize="15" Foreground="{DynamicResource Brush.Danger}" Margin="0,0,10,0" />
-            <TextBlock Style="{StaticResource Text.Strong}" Text="{Binding ProblemTitle}" VerticalAlignment="Center" />
+        <Grid Margin="18,16,18,16" Visibility="{Binding HasProblem, Converter={StaticResource BoolToVis}}">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="32" />
+            <ColumnDefinition Width="*" />
+          </Grid.ColumnDefinitions>
+          <TextBlock Text="&#xE7BA;" FontSize="18" Style="{StaticResource Icon.Problem}" VerticalAlignment="Top" />
+          <StackPanel Grid.Column="1" Margin="12,0,0,0">
+            <TextBlock Style="{StaticResource Text.Strong}" Text="{Binding ProblemTitle}" />
+            <TextBlock Style="{StaticResource Text.Wrap}" Text="{Binding ProblemText}" Margin="0,4,0,0" />
+            <Button Style="{StaticResource Button.Primary}" Content="{ui:T SetupDriver}" HorizontalAlignment="Left" Margin="0,12,0,0"
+                    Command="{Binding RepairDriverCommand}" Click="OnActionClick"
+                    Visibility="{Binding CanRepair, Converter={StaticResource BoolToVis}}" />
           </StackPanel>
-          <TextBlock Style="{StaticResource Text.Wrap}" Text="{Binding ProblemText}" Margin="25,4,0,0" />
-          <Button Style="{StaticResource Button.Primary}" Content="{ui:T SetupDriver}" HorizontalAlignment="Left" Margin="25,12,0,0"
-                  Command="{Binding RepairDriverCommand}" Click="OnActionClick"
-                  Visibility="{Binding CanRepair, Converter={StaticResource BoolToVis}}" />
-        </StackPanel>
+        </Grid>
 
         <!-- Neue Version (nur, wenn es eine gibt) -->
         <StackPanel DataContext="{Binding Updates}" Visibility="{Binding HasUpdate, Converter={StaticResource BoolToVis}}">

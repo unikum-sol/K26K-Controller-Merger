@@ -6,11 +6,12 @@ using System.Windows.Media.Imaging;
 
 namespace ControllerMerger.UI;
 
-public enum TrayState { Active, Idle, Problem }
+public enum TrayState { Active, Idle, Warning, Problem }
 
 /// <summary>
 /// Zeichnet Tray- und App-Symbol zur Laufzeit (kein Bitmap-Asset nötig, scharf in jeder Größe).
-/// Tray: Controller-Glyph in Taskleisten-Kontrastfarbe + Status-Punkt (grün aktiv, grau ohne Pads, rot bei Problem).
+/// Tray: Controller-Glyph in Taskleisten-Kontrastfarbe + Status-Punkt (grün aktiv, grau ohne Pads, gelb beim Warten auf einen
+/// Xbox-Platz, rot bei einem Problem).
 /// </summary>
 internal static class IconFactory
 {
@@ -23,8 +24,7 @@ internal static class IconFactory
     /// </summary>
     public static System.Drawing.Icon CreateTrayIcon(TrayState state, bool lightTaskbar, int size)
     {
-        var (glyphColor, dot) = TrayColors(state, lightTaskbar);
-        var image = RenderPng(size, dc => DrawTray(dc, size, state, glyphColor, dot));
+        var image = RenderPng(size, dc => DrawTray(dc, size, state, lightTaskbar));
         using var ms = new MemoryStream(BuildIco([image]));
         return new System.Drawing.Icon(ms, size, size);
     }
@@ -32,20 +32,18 @@ internal static class IconFactory
     /// <summary>Tray-Symbol als WPF-Bild (z. B. zur Erklärung im Einrichtungsassistenten).</summary>
     public static BitmapSource CreateTrayImage(TrayState state, bool light, int size)
     {
-        var (glyphColor, dot) = TrayColors(state, light);
-        var bmp = Render(size, dc => DrawTray(dc, size, state, glyphColor, dot));
+        var bmp = Render(size, dc => DrawTray(dc, size, state, light));
         bmp.Freeze();
         return bmp;
     }
 
-    private static (Color Glyph, Color Dot) TrayColors(TrayState state, bool lightTaskbar) => (
-        lightTaskbar ? Color.FromRgb(0x1B, 0x1D, 0x21) : Color.FromRgb(0xF3, 0xF4, 0xF6),
-        state switch
-        {
-            TrayState.Active => lightTaskbar ? Color.FromRgb(0x1E, 0x9E, 0x63) : Color.FromRgb(0x3F, 0xC2, 0x84),
-            TrayState.Problem => Color.FromRgb(0xE5, 0x48, 0x4D),
-            _ => lightTaskbar ? Color.FromRgb(0x6B, 0x72, 0x80) : Color.FromRgb(0xA9, 0xB0, 0xBA),
-        });
+    private static Color DotColor(TrayState state, bool lightTaskbar) => state switch
+    {
+        TrayState.Active => lightTaskbar ? Color.FromRgb(0x1E, 0x9E, 0x63) : Color.FromRgb(0x3F, 0xC2, 0x84),
+        TrayState.Warning => lightTaskbar ? Color.FromRgb(0x94, 0x60, 0x0E) : Color.FromRgb(0xE8, 0xBA, 0x5C), // Brush.Warning
+        TrayState.Problem => Color.FromRgb(0xE5, 0x48, 0x4D),
+        _ => lightTaskbar ? Color.FromRgb(0x6B, 0x72, 0x80) : Color.FromRgb(0xA9, 0xB0, 0xBA),
+    };
 
     /// <summary>App-Symbol (Taskleiste/Explorer) als ICO-Bytes mit 16…256 px.</summary>
     public static byte[] CreateAppIcoBytes() =>
@@ -58,15 +56,16 @@ internal static class IconFactory
         return bmp;
     }
 
-    private static void DrawTray(DrawingContext dc, int size, TrayState state, Color glyphColor, Color dotColor)
+    private static void DrawTray(DrawingContext dc, int size, TrayState state, bool lightTaskbar)
     {
         double s = size;
-        var glyphBrush = new SolidColorBrush(glyphColor);
+        Color dark = Color.FromRgb(0x1B, 0x1D, 0x21);
+        var glyphBrush = new SolidColorBrush(lightTaskbar ? dark : Color.FromRgb(0xF3, 0xF4, 0xF6));
         var glyph = GlyphGeometry(s * 0.5, s * 0.46, s * 0.9);
 
         // Status-Markierung unten rechts, aus dem Glyph ausgestanzt (bleibt bei 16 px lesbar).
         // Zustand wird zusätzlich über die FORM kodiert (Rot-Grün-Schwäche):
-        //   Aktiv = gefüllter Punkt · Bereit = Ring · Problem = Punkt mit Ausrufezeichen.
+        //   Aktiv = gefüllter Punkt · Bereit = Ring · Warten und Problem = Punkt mit Ausrufezeichen.
         // Pixelgenau: Radius und Mittelpunkt auf ganze Pixel, damit der Punkt bei 16 px nicht verschwimmt.
         double r = Math.Max(4, Math.Round(s * 0.23));
         var center = new Point(s - r, s - r);
@@ -76,20 +75,21 @@ internal static class IconFactory
         // Leichte Kontur macht die feine Fluent-Glyphe bei 16 px kräftiger.
         dc.DrawGeometry(glyphBrush, new Pen(glyphBrush, Math.Max(0.5, s * 0.035)), body);
 
-        var dotBrush = new SolidColorBrush(dotColor);
+        var dotBrush = new SolidColorBrush(DotColor(state, lightTaskbar));
         switch (state)
         {
             case TrayState.Idle:
                 double t = Math.Max(1.5, Math.Round(s * 0.09));
                 dc.DrawEllipse(null, new Pen(dotBrush, t), center, r - t / 2, r - t / 2);
                 break;
-            case TrayState.Problem:
-                // Roter Punkt mit weißem "!" – Strich ≥ 1,5 px, ganzzahlig ausgerichtet.
+            case TrayState.Warning or TrayState.Problem:
+                // Punkt mit "!" – Strich ≥ 1,5 px, ganzzahlig ausgerichtet. Weiß, nur auf hellem Gelb dunkel.
                 dc.DrawEllipse(dotBrush, null, center, r, r);
+                Brush mark = state == TrayState.Warning && !lightTaskbar ? new SolidColorBrush(dark) : Brushes.White;
                 double w = Math.Max(1.5, Math.Round(r * 0.4 * 2) / 2);
                 double top = center.Y - r * 0.62, barH = r * 0.82;
-                dc.DrawRectangle(Brushes.White, null, new Rect(center.X - w / 2, top, w, barH));
-                dc.DrawRectangle(Brushes.White, null, new Rect(center.X - w / 2, center.Y + r * 0.36, w, w));
+                dc.DrawRectangle(mark, null, new Rect(center.X - w / 2, top, w, barH));
+                dc.DrawRectangle(mark, null, new Rect(center.X - w / 2, center.Y + r * 0.36, w, w));
                 break;
             default:
                 dc.DrawEllipse(dotBrush, null, center, r, r);

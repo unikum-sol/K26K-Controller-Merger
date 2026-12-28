@@ -53,8 +53,8 @@ public partial class SetupWindow : Window
 
     protected override void OnClosing(CancelEventArgs e)
     {
-        // Während der Installation nicht einfach schließen – erst sauber abbrechen.
-        if (_vm?.Stage == SetupStage.Working)
+        // Laden und Prüfen erst sauber abbrechen. Ein laufender Installer lässt sich nicht abbrechen, das Fenster darf dann zu.
+        if (_vm is { CanCancel: true })
         {
             e.Cancel = true;
             _vm.SecondaryCommand.Execute(null);

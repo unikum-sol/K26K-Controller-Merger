@@ -27,6 +27,16 @@ internal sealed record InstallerSpec(string Name, string Version, string Sha256,
         new("https://github.com/nefarius/HidHide/releases/download/v1.5.230.0/HidHide_1.5.230_x64.exe"));
 }
 
+internal enum InstallPhase
+{
+    Download,
+    Verify,
+    Install,
+
+    /// <summary>Der Installer von vorhin ist noch offen: Es wird auf ihn gewartet, ein zweiter startet nicht.</summary>
+    AlreadyOpen,
+}
+
 /// <summary>
 /// Lädt einen Treiber-Installer (ViGEmBus oder HidHide), verifiziert ihn und startet ihn mit Administratorrechten.
 /// Sicherheitskonzept (Architektur-Council, einstimmig):
@@ -48,10 +58,74 @@ internal static class DriverInstaller
     public const int ExitUserCancel = 1602;
 
     private const long MaxInstallerBytes = 64 * 1024 * 1024;
+    private const string FolderPrefix = "K26KControllerMerger-Setup-";
 
-    public static async Task<string> DownloadAsync(InstallerSpec spec, IProgress<double> progress, CancellationToken ct)
+    /// <summary>
+    /// Der ganze Ablauf: laden, prüfen, installieren. Laden und Prüfen lassen sich abbrechen. Der Installer nur in seinem eigenen
+    /// Fenster: Er läuft mit Administratorrechten, die App könnte allenfalls aufhören, auf ihn zu warten.
+    /// </summary>
+    /// <returns>
+    /// Exit-Code des Installers. null, wenn er schon offen war (<see cref="InstallPhase.AlreadyOpen"/>): Ob es geklappt hat, zeigt
+    /// dann nur der Zustand des Treibers.
+    /// </returns>
+    /// <exception cref="SetupCancelledException">Die UAC-Abfrage oder die Installation wurde abgelehnt.</exception>
+    /// <exception cref="InstallerVerificationException">Die geladene Datei ist nicht das Original.</exception>
+    public static async Task<int?> InstallAsync(InstallerSpec spec, Action<InstallPhase> onPhase, IProgress<double>? progress = null,
+        CancellationToken ct = default)
     {
-        string dir = Path.Combine(Path.GetTempPath(), "K26KControllerMerger-Setup-" + Guid.NewGuid().ToString("N"));
+        bool open = IsRunning(spec);
+        string? file = null;
+        try
+        {
+            if (!open)
+            {
+                onPhase(InstallPhase.Download);
+                file = await DownloadAsync(spec, progress, ct);
+                onPhase(InstallPhase.Verify);
+                await Task.Run(() => Verify(spec, file), ct);
+                ct.ThrowIfCancellationRequested(); // ab hier nicht mehr abzubrechen
+            }
+            onPhase(open ? InstallPhase.AlreadyOpen : InstallPhase.Install);
+
+            // Der Installer bietet selbst an, Windows neu zu starten. Dann ist für die App keine Zeit mehr, ihren Start danach
+            // vorzumerken – also schon jetzt.
+            Autostart.ResumeAfterReboot(provisional: true);
+            try
+            {
+                int? code = open ? await WaitUntilClosedAsync(spec) : await RunElevatedAsync(spec, file!);
+                if (code == ExitUserCancel) throw new SetupCancelledException(UI.Loc.T("ErrInstallerCancelled"));
+                if (code is ExitRebootRequired or ExitRebootInitiated) Autostart.ResumeAfterReboot();
+                return code;
+            }
+            finally
+            {
+                Autostart.CancelProvisionalResume();
+            }
+        }
+        finally
+        {
+            if (file is not null) DeleteFolder(Path.GetDirectoryName(file)!);
+        }
+    }
+
+    public static bool IsRunning(InstallerSpec spec)
+    {
+        var processes = Process.GetProcessesByName(Path.GetFileNameWithoutExtension(spec.FileName));
+        foreach (var process in processes) process.Dispose();
+        return processes.Length > 0;
+    }
+
+    private static async Task<int?> WaitUntilClosedAsync(InstallerSpec spec)
+    {
+        Log.Info($"{spec.Name}-Installer ist noch offen – die App wartet auf ihn.");
+        while (IsRunning(spec)) await Task.Delay(1000);
+        return null;
+    }
+
+    private static async Task<string> DownloadAsync(InstallerSpec spec, IProgress<double>? progress, CancellationToken ct)
+    {
+        RemoveLeftovers();
+        string dir = Path.Combine(Path.GetTempPath(), FolderPrefix + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         string file = Path.Combine(dir, spec.FileName);
         try
@@ -63,13 +137,13 @@ internal static class DriverInstaller
         }
         catch (Exception)
         {
-            Cleanup(file); // der Aufrufer kennt den Ordner bei einem Fehler nicht
+            DeleteFolder(dir); // der Aufrufer kennt den Ordner bei einem Fehler nicht
             throw;
         }
     }
 
     /// <summary>Wirft <see cref="InstallerVerificationException"/>, wenn Hash oder Signatur nicht stimmen.</summary>
-    public static void Verify(InstallerSpec spec, string path)
+    private static void Verify(InstallerSpec spec, string path)
     {
         using (var stream = File.OpenRead(path)) VerifyHash(spec, stream);
 
@@ -92,12 +166,8 @@ internal static class DriverInstaller
             throw new InstallerVerificationException(UI.Loc.T("ErrHash"));
     }
 
-    /// <summary>
-    /// Startet den Installer über UAC und wartet auf das Ende.
-    /// </summary>
-    /// <returns>Exit-Code des Installers.</returns>
-    /// <exception cref="OperationCanceledException">UAC-Abfrage wurde abgelehnt.</exception>
-    public static async Task<int> RunElevatedAsync(InstallerSpec spec, string path, CancellationToken ct)
+    /// <summary>Startet den Installer über UAC und wartet auf das Ende.</summary>
+    private static async Task<int> RunElevatedAsync(InstallerSpec spec, string path)
     {
         Process? process;
         // Der Installer läuft mit Administratorrechten: Die Datei bleibt gesperrt, während ihre Prüfsumme noch einmal
@@ -123,16 +193,29 @@ internal static class DriverInstaller
         if (process is null) throw new InvalidOperationException("Installer konnte nicht gestartet werden.");
         using (process)
         {
-            await process.WaitForExitAsync(ct);
+            await process.WaitForExitAsync();
             Log.Info($"{spec.Name}-Installer beendet mit Code {process.ExitCode}");
             return process.ExitCode;
         }
     }
 
-    public static void Cleanup(string? installerPath)
+    /// <summary>
+    /// Entfernt Ordner, die liegen blieben, weil die App während einer Installation beendet wurde. Neue bleiben unberührt: Sie
+    /// könnten zu einer Installation gehören, die gerade läuft.
+    /// </summary>
+    public static void RemoveLeftovers()
     {
-        if (installerPath is null) return;
-        try { Directory.Delete(Path.GetDirectoryName(installerPath)!, recursive: true); }
-        catch (Exception) { /* Temp-Verzeichnis – nicht kritisch */ }
+        try
+        {
+            foreach (var dir in Directory.EnumerateDirectories(Path.GetTempPath(), FolderPrefix + "*"))
+                if (DateTime.UtcNow - Directory.GetCreationTimeUtc(dir) > TimeSpan.FromHours(1)) DeleteFolder(dir);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* nicht kritisch */ }
+    }
+
+    private static void DeleteFolder(string path)
+    {
+        try { Directory.Delete(path, recursive: true); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* Temp-Verzeichnis – nicht kritisch */ }
     }
 }

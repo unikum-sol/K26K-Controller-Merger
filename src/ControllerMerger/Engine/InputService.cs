@@ -1,5 +1,6 @@
 using System.Collections.Frozen;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using ControllerMerger.Core;
 using ControllerMerger.Interop;
 using ControllerMerger.Services;
@@ -33,6 +34,13 @@ public sealed class InputService : IDisposable
     private const int SuspendedIntervalMs = 100;
     /// <summary>Spätestens alle 500 ms den Zustand erneut senden (hält den Report frisch, kostet fast nichts).</summary>
     private const long KeepAliveMs = 500;
+    /// <summary>
+    /// So lange werden Eingaben eines neuen Controllers höchstens zurückgehalten, bis feststeht, ob er pausiert ist. Sonst
+    /// würde ein pausierter Xbox-Controller nach jedem Verbinden kurz mitsteuern.
+    /// </summary>
+    private const long IdentifyMs = 2000;
+    /// <summary>Meldet Windows so lange "kein Slot", sind wirklich alle belegt.</summary>
+    private const long NoSlotMs = 1000;
 
     private readonly Thread _thread;
     private volatile bool _stop;
@@ -42,7 +50,8 @@ public sealed class InputService : IDisposable
     private volatile int _intervalMs = 4;
     private volatile bool _rumbleEnabled = true;
     private volatile bool _suspended;
-    private volatile FrozenSet<string> _disabled = FrozenSet<string>.Empty;
+    private volatile string[] _pausedEntries = [];
+    private volatile FrozenDictionary<uint, string> _deviceIds = FrozenDictionary<uint, string>.Empty;
 
     // Rumble-Mailbox: Treiber-Thread schreibt, Input-Thread liest. (large << 8 | small) + Sequenznummer.
     private int _rumbleValue;
@@ -62,6 +71,11 @@ public sealed class InputService : IDisposable
     /// <summary>Gesetzt, wenn SDL nicht starten konnte. Dieser Fehler bleibt, auch wenn der virtuelle Controller neu verbindet.</summary>
     private string? _sdlError;
     private int _virtualSlot = -1;
+    private long _noSlotSince = -1;
+    // Stand, zu dem "Paused" zuletzt berechnet wurde, und wann es ohne neue Daten wieder nötig ist.
+    private string[]? _seenPausedEntries;
+    private FrozenDictionary<uint, string>? _seenDeviceIds;
+    private long _nextPausedUpdate;
     private GamepadState _lastSent;
     private GamepadState _lastOutput;
     private bool _forceSend = true;
@@ -94,9 +108,15 @@ public sealed class InputService : IDisposable
         _merge = s.ToMergeOptions();
         _intervalMs = s.PollingIntervalMs;
         _rumbleEnabled = s.RumbleEnabled;
-        _disabled = s.DisabledDevices.ToFrozenSet(StringComparer.Ordinal);
+        _pausedEntries = [.. s.DisabledDevices];
         Interlocked.Increment(ref _rumbleSeq); // Rumble ggf. sofort stoppen/anwenden
     }
+
+    /// <summary>
+    /// Geräteinstanz-IDs der verbundenen Controller (nach <see cref="PadSnapshot.InstanceId"/>). Sie zu ermitteln dauert zu
+    /// lange für den Input-Thread, das übernimmt der HidHide-Worker. Threadsicher.
+    /// </summary>
+    public void SetDeviceIds(FrozenDictionary<uint, string> ids) => _deviceIds = ids;
 
     /// <summary>
     /// Pausiert die Engine, solange die Windows-Sitzung inaktiv ist (schneller Benutzerwechsel): Der virtuelle Controller
@@ -147,11 +167,11 @@ public sealed class InputService : IDisposable
                         else lastReconnect = nowMs - ReconnectIntervalMs; // sofort neu verbinden
                     }
 
-                    // 1) Treiber verloren? → periodisch neu verbinden.
+                    // 1) Kein virtueller Controller, weil der Treiber fehlt oder alle Xbox-Plätze belegt sind? → regelmäßig neu versuchen.
                     if (!suspended && !_virtual.IsConnected && nowMs - lastReconnect >= ReconnectIntervalMs)
                     {
                         lastReconnect = nowMs;
-                        ConnectVirtual(clock);
+                        if (_state != EngineState.NoFreeSlot || Native.HasFreeXInputSlot()) ConnectVirtual(clock);
                     }
 
                     // 2) XInput-Slot des virtuellen Pads nachladen, solange er unbekannt ist, und regelmäßig nachprüfen.
@@ -160,8 +180,7 @@ public sealed class InputService : IDisposable
                         nowMs - lastSlotProbe >= (_virtualSlot < 0 ? SlotProbeIntervalMs : SlotRecheckIntervalMs))
                     {
                         lastSlotProbe = nowMs;
-                        int slot = _virtual.TryGetUserIndex();
-                        if (slot >= 0) UpdateVirtualSlot(slot);
+                        CheckVirtualSlot(nowMs);
                     }
 
                     if (_sdlReady)
@@ -169,16 +188,16 @@ public sealed class InputService : IDisposable
                         // 3) SDL aktualisieren + Hotplug.
                         Sdl.SDL_UpdateGamepads();
                         PumpEvents();
+                        UpdatePaused();
                     }
 
                     if (_sdlReady && !suspended)
                     {
                         // 4) Lesen + Mergen.
-                        var disabled = _disabled;
                         int count = 0;
                         foreach (var pad in _pads)
                         {
-                            if (pad.IsSelf || disabled.Contains(pad.Key) || count >= MaxPads) continue;
+                            if (pad.IsSelf || pad.Paused || pad.Identifying || count >= MaxPads) continue;
                             _scratch[count++] = pad.Read();
                         }
 
@@ -307,10 +326,10 @@ public sealed class InputService : IDisposable
             int slot;
             while ((slot = _virtual.TryGetUserIndex()) < 0 && clock.ElapsedMilliseconds < until && !_stop)
                 Thread.Sleep(20);
-            UpdateVirtualSlot(slot);
-
             _state = _sdlError is null ? EngineState.Running : EngineState.Error;
-            _message = _sdlError ?? (slot < 0 ? "Warte auf XInput-Slot des virtuellen Controllers …" : null);
+            _message = _sdlError;
+            if (slot >= 0) UpdateVirtualSlot(slot);
+            else if (slot == VirtualPad.NoFreeSlot) SetNoFreeSlot();
         }
         catch (VigemBusNotFoundException)
         {
@@ -357,6 +376,7 @@ public sealed class InputService : IDisposable
     {
         _virtual.Dispose();
         UpdateVirtualSlot(-1);
+        _noSlotSince = -1;
         // Das Spiel kann die Vibration jetzt nicht mehr abschalten – sonst brummen die Controller endlos weiter.
         Volatile.Write(ref _rumbleValue, 0);
         Interlocked.Increment(ref _rumbleSeq);
@@ -368,16 +388,42 @@ public sealed class InputService : IDisposable
         SetDriverMissing("Verbindung zu ViGEmBus verloren – neuer Versuch läuft …");
     }
 
+    private void CheckVirtualSlot(long nowMs)
+    {
+        int slot = _virtual.TryGetUserIndex();
+        if (slot != VirtualPad.NoFreeSlot)
+        {
+            _noSlotSince = -1;
+            if (slot >= 0) UpdateVirtualSlot(slot);
+        }
+        else if (_noSlotSince < 0) _noSlotSince = nowMs; // kann beim Neuverteilen der Slots kurz vorkommen
+        else if (nowMs - _noSlotSince >= NoSlotMs) SetNoFreeSlot();
+    }
+
+    /// <summary>
+    /// Der virtuelle Controller wird entfernt, bis ein Platz frei ist. Bliebe er verbunden, bekäme er den nächsten freien Platz
+    /// zwar von selbst, aber ViGEm meldet das nicht: Der eigene Slot bliebe unbekannt.
+    /// </summary>
+    private void SetNoFreeSlot()
+    {
+        if (_state != EngineState.Running) return;
+        Log.Warn("Alle vier Xbox-Plätze von Windows sind belegt – der virtuelle Controller wartet auf einen freien.");
+        DisconnectVirtual();
+        _state = EngineState.NoFreeSlot;
+    }
+
     private void UpdateVirtualSlot(int slot)
     {
         if (slot == _virtualSlot) return;
         _virtualSlot = slot;
-        if (slot >= 0)
+        if (slot >= 0) Log.Info($"Virtueller Controller belegt XInput-Slot {slot + 1}.");
+        foreach (var pad in _pads)
         {
-            Log.Info($"Virtueller Controller belegt XInput-Slot {slot + 1}.");
-            if (_state == EngineState.Running) _message = null;
+            pad.IsSelf = IsSelf(pad);
+            // Xbox-Controller lassen sich erst zuordnen, wenn der eigene Slot bekannt ist – ihre Wartezeit beginnt also jetzt.
+            if (pad.IsXInput && slot >= 0) pad.IdentifyUntil = Environment.TickCount64 + IdentifyMs;
         }
-        foreach (var pad in _pads) pad.IsSelf = IsSelf(pad);
+        _nextPausedUpdate = 0;
     }
 
     /// <summary>
@@ -392,13 +438,16 @@ public sealed class InputService : IDisposable
     {
         try
         {
+            // SDL lädt diese DLLs nur über den Dateinamen, und dann sucht Windows zuerst neben der EXE. Dort liegt gern einmal
+            // eine XInput1_4.dll, die Controller umbelegt. Sind die von Windows schon geladen, nimmt SDL sie.
+            foreach (var dll in (string[])["XInput1_4.dll", "hid.dll"])
+                NativeLibrary.TryLoad(Path.Combine(Environment.SystemDirectory, dll), out _);
+
             Sdl.SDL_SetHint(Sdl.HintJoystickRawInput, "0");
             Sdl.SDL_SetHint(Sdl.HintJoystickWgi, "0");
             Sdl.SDL_SetHint(Sdl.HintJoystickHidapiXbox, "0");
             Sdl.SDL_SetHint(Sdl.HintXInputEnabled, "1");
             Sdl.SDL_SetHint(Sdl.HintJoystickAllowBackgroundEvents, "1");
-            Sdl.SDL_SetHint(Sdl.HintJoystickHidapiSwitch2, "1");
-            Sdl.SDL_SetHint(Sdl.HintHidapiLibusb, "1");
             Sdl.SDL_SetHint(Sdl.HintCombineJoyCons, "1");
 
             if (!Sdl.SDL_Init(Sdl.InitGamepad))
@@ -457,13 +506,15 @@ public sealed class InputService : IDisposable
         foreach (var p in _pads) if (p.InstanceId == id) return;
         if (_pads.Count >= MaxPads) return;
 
-        var pad = PhysicalPad.Open(id);
+        var pad = PhysicalPad.Open(id, Environment.TickCount64 + IdentifyMs);
         if (pad is null) return;
-        // Baugleiche Controller melden manchmal dieselbe Seriennummer → über den Gerätepfad unterscheiden,
-        // sonst teilen sie sich eine Zeile und den Schalter "Mitsteuern".
+        // Baugleiche Controller melden manchmal dieselbe Seriennummer oder Adresse → über den Gerätepfad bzw. die
+        // Geräteinstanz-ID unterscheiden, sonst teilen sie sich die Schalter "Mitsteuern" und "Verstecken".
         if (_pads.Exists(p => p.Key == pad.Key)) pad.Key += "|" + (pad.DevicePath ?? id.ToString());
+        if (_pads.Exists(p => p.Address == pad.Address)) pad.Address = null;
         pad.IsSelf = IsSelf(pad);
         _pads.Add(pad);
+        _nextPausedUpdate = 0;
         Interlocked.Increment(ref _rumbleSeq); // laufendes Rumble sofort auch auf das neue Pad geben
         Log.Info($"Controller verbunden: {pad.RawName} ({pad.Kind}, {pad.Connection}, XInput={pad.IsXInput}/{pad.XInputSlot}, self={pad.IsSelf})");
     }
@@ -481,14 +532,37 @@ public sealed class InputService : IDisposable
         }
     }
 
+    /// <summary>
+    /// Bestimmt, welche Controller nicht mitsteuern – nur, wenn sich dafür etwas geändert hat, denn der Takt soll keinen
+    /// Speicher anfordern.
+    /// </summary>
+    private void UpdatePaused()
+    {
+        var entries = _pausedEntries;
+        var ids = _deviceIds;
+        long now = Environment.TickCount64;
+        if (ReferenceEquals(entries, _seenPausedEntries) && ReferenceEquals(ids, _seenDeviceIds) && now < _nextPausedUpdate) return;
+        _seenPausedEntries = entries;
+        _seenDeviceIds = ids;
+        _nextPausedUpdate = long.MaxValue;
+        foreach (var pad in _pads)
+        {
+            pad.DeviceId = ids.GetValueOrDefault(pad.InstanceId);
+            var identity = pad.Identity;
+            pad.Paused = identity.IsIn(entries);
+            pad.Identifying = !pad.Paused && now < pad.IdentifyUntil && identity.MayBeIn(entries);
+            if (pad.Identifying) _nextPausedUpdate = Math.Min(_nextPausedUpdate, pad.IdentifyUntil);
+        }
+        Interlocked.Increment(ref _rumbleSeq); // laufendes Rumble sofort nur noch auf die richtigen Controller geben
+    }
+
     private void ApplyRumble(int value)
     {
         byte large = (byte)(value >> 8), small = (byte)value;
-        var disabled = _disabled;
         foreach (var pad in _pads)
         {
             if (pad.IsSelf) continue; // niemals an den eigenen virtuellen Controller zurückgeben
-            bool active = !disabled.Contains(pad.Key);
+            bool active = !pad.Paused && !pad.Identifying;
             pad.Rumble(active ? large : (byte)0, active ? small : (byte)0);
         }
     }
@@ -497,10 +571,9 @@ public sealed class InputService : IDisposable
 
     private void PublishSnapshot(double rate)
     {
-        var disabled = _disabled;
         var pads = new List<PadSnapshot>(_pads.Count);
         foreach (var p in _pads)
-            if (!p.IsSelf) pads.Add(p.ToSnapshot(!disabled.Contains(p.Key)));
+            if (!p.IsSelf) pads.Add(p.ToSnapshot());
 
         var state = _state == EngineState.Starting && _virtual.IsConnected && _sdlReady ? EngineState.Running : _state;
         var snap = new EngineSnapshot(state, _virtualSlot, pads, Math.Round(rate), _intervalMs, _sdlVersion, _message, _lastOutput);

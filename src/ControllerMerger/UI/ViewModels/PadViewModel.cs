@@ -1,14 +1,16 @@
+using ControllerMerger.Core;
 using ControllerMerger.Engine;
 using ControllerMerger.HidHide;
 
 namespace ControllerMerger.UI.ViewModels;
 
 /// <summary>Ein physischer Controller in Popup und Einstellungsfenster.</summary>
-public sealed class PadViewModel(string key, Action<string, bool> setEnabled, Action<string, bool> setHidden) : ObservableObject
+/// <param name="id">Nummer der Verbindung in SDL (<see cref="PadSnapshot.InstanceId"/>).</param>
+public sealed class PadViewModel(uint id, Action<PadIdentity, bool> setEnabled, Action<PadIdentity, bool> setHidden) : ObservableObject
 {
+    private PadIdentity _identity = new("");
     private bool _isHidden;
     private bool _canHide;
-    private string? _instanceId;
     private string _hideTip = "";
 
     private string _name = "";
@@ -17,7 +19,7 @@ public sealed class PadViewModel(string key, Action<string, bool> setEnabled, Ac
     private bool _isEnabled = true;
     private bool _isFirst;
 
-    public string Key { get; } = key;
+    public uint Id { get; } = id;
 
     public string Name { get => _name; private set => Set(ref _name, value); }
 
@@ -44,7 +46,7 @@ public sealed class PadViewModel(string key, Action<string, bool> setEnabled, Ac
             Raise(nameof(StateText));
             Raise(nameof(PopupTag));
             Raise(nameof(HasPopupTag));
-            setEnabled(Key, value);
+            setEnabled(_identity, value);
         }
     }
 
@@ -56,10 +58,10 @@ public sealed class PadViewModel(string key, Action<string, bool> setEnabled, Ac
         get => _isHidden;
         set
         {
-            if (!_canHide || _instanceId is null || !Set(ref _isHidden, value)) return;
+            if (!_canHide || !Set(ref _isHidden, value)) return;
             Raise(nameof(PopupTag));
             Raise(nameof(HasPopupTag));
-            setHidden(_instanceId, value);
+            setHidden(_identity, value);
         }
     }
 
@@ -90,8 +92,9 @@ public sealed class PadViewModel(string key, Action<string, bool> setEnabled, Ac
     /// <summary>Detailzeile für pausierte Controller: "Pausiert · PlayStation · …".</summary>
     public string PausedDetail => Loc.T("Paused") + " · " + Detail;
 
-    public void Update(PadSnapshot p, bool enabled, PadHideInfo? hide, HidHideStatus hideStatus, IReadOnlyCollection<string> hidden)
+    public void Update(PadSnapshot p, PadHideInfo? hide, HidHideStatus hideStatus, AppSettings settings)
     {
+        _identity = p.Identity(hide?.DeviceId);
         Name = p.Name;
         Family = PadNames.Family(p.Kind);
         Monogram = PadNames.Monogram(p.Kind);
@@ -109,22 +112,24 @@ public sealed class PadViewModel(string key, Action<string, bool> setEnabled, Ac
         Detail = string.Join(" · ", parts);
         Raise(nameof(PausedDetail));
 
-        _instanceId = hide?.InstanceId;
         CanHide = hide?.CanHide == true;
         HideTip = Loc.T(CanHide ? "PadHideTip"
             : hideStatus is HidHideStatus.NotInstalled or HidHideStatus.RestartRequired ? "PadHideNeedsHidHideTip"
-            : hideStatus == HidHideStatus.Ready && hide is not null && hide.InstanceId is null ? "PadHideUnavailableTip"
+            : hideStatus == HidHideStatus.Ready && hide is { DeviceId: null } ? "PadHideUnavailableTip"
             : "PadHideTip");
         // Nur anzeigen, was tatsächlich wirkt: ohne bereites HidHide ist nichts versteckt.
-        bool isHidden = CanHide && _instanceId is not null && hidden.Contains(_instanceId, StringComparer.OrdinalIgnoreCase);
+        bool isHidden = CanHide && PadPreferences.IsHidden(settings, _identity);
         if (_isHidden != isHidden)
         {
             _isHidden = isHidden;
             Raise(nameof(IsHidden));
         }
         ShowHideSwitch = CanHide;
-        ShowNotHideable = hideStatus == HidHideStatus.Ready && hide is not null && hide.InstanceId is null;
+        ShowNotHideable = hideStatus == HidHideStatus.Ready && hide is { DeviceId: null };
 
+        // Schalterstellung aus den Einstellungen, nicht aus der Momentaufnahme: Die ist bis zu 100 ms alt, und der Schalter
+        // würde direkt nach dem Klick kurz zurückspringen.
+        bool enabled = !PadPreferences.IsPaused(settings, _identity);
         if (_isEnabled != enabled)
         {
             _isEnabled = enabled;

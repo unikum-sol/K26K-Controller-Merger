@@ -32,7 +32,9 @@ internal sealed class UpdateViewModel : ObservableObject
         });
         OpenNotesCommand = new RelayCommand(() => OpenPage(ReleaseFeed.PageFor(Available ?? Current)));
         OpenPageCommand = new RelayCommand(() => OpenPage(ReleaseFeed.LatestPage));
-        OpenFolderCommand = new RelayCommand(() => Open(new ProcessStartInfo("explorer.exe", $"/select,\"{Environment.ProcessPath}\"")));
+        // Voller Pfad: Sonst würde zuerst eine "explorer.exe" neben der eigenen EXE gestartet.
+        string explorer = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
+        OpenFolderCommand = new RelayCommand(() => Open(new ProcessStartInfo(explorer, $"/select,\"{Environment.ProcessPath}\"")));
         if (_source is not null) _source.Changed += Refresh;
     }
 

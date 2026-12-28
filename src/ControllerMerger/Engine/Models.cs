@@ -18,6 +18,11 @@ public enum EngineState
     Running,
     /// <summary>ViGEmBus nicht gefunden oder nicht erreichbar – automatischer Neuversuch läuft.</summary>
     DriverMissing,
+    /// <summary>
+    /// Alle vier Xbox-Plätze von Windows sind belegt, der virtuelle Controller hat keinen bekommen. Geht automatisch weiter,
+    /// sobald einer frei wird.
+    /// </summary>
+    NoFreeSlot,
     /// <summary>Anderer Fehler (z. B. SDL konnte nicht starten).</summary>
     Error,
     Stopped,
@@ -39,7 +44,12 @@ public sealed record PadSnapshot(
     ushort VendorId,
     ushort ProductId,
     string? DevicePath = null,
-    bool IsXInput = false);
+    bool IsXInput = false,
+    string? Address = null)
+{
+    /// <param name="deviceId">Geräteinstanz-ID laut <see cref="HidHide.IHideSource"/>, sobald sie feststeht.</param>
+    public PadIdentity Identity(string? deviceId) => new(Key, Address, deviceId);
+}
 
 /// <summary>Unveränderliche Momentaufnahme der gesamten Engine (wird ~10× pro Sekunde erzeugt).</summary>
 public sealed record EngineSnapshot(
@@ -59,7 +69,7 @@ public sealed record EngineSnapshot(
 
     /// <summary>Struktureller Fingerabdruck: ändert sich nur, wenn sich für Tray/Popup Relevantes ändert.</summary>
     public string StatusSignature =>
-        $"{State}|{VirtualSlot}|{Message}|" + string.Join(",", Pads.Select(p => $"{p.Key}:{p.Enabled}:{p.BatteryPercent / 10}"));
+        $"{State}|{VirtualSlot}|{Message}|" + string.Join(",", Pads.Select(p => $"{p.InstanceId}:{p.Enabled}:{p.BatteryPercent / 10}"));
 }
 
 internal static class PadNames

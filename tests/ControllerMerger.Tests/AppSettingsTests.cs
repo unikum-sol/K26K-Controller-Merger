@@ -119,9 +119,29 @@ public class AppSettingsTests
             Assert.False(load.IsCompleted);
             locked.Dispose();
             Assert.Equal(21, (await load).StickDeadzonePercent);
+            Assert.False((await load).IsUnread);
             Assert.False(File.Exists(path + ".bad"));
         }
         finally { Directory.Delete(dir, recursive: true); }
+    }
+
+    [Fact]
+    public void FileThatStaysLocked_IsReported_BecauseSavingWouldReplaceIt()
+    {
+        var path = Path.Combine(Path.GetTempPath(), "cm-test-" + Guid.NewGuid() + ".json");
+        try
+        {
+            Assert.False(AppSettings.Load(path).IsUnread); // fehlt: erster Start
+            new AppSettings { StickDeadzonePercent = 21 }.Save(path);
+            using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                var settings = AppSettings.Load(path);
+                Assert.True(settings.IsUnread);
+                Assert.Equal(8, settings.StickDeadzonePercent);
+                Assert.DoesNotContain("unread", settings.ToJson(), StringComparison.OrdinalIgnoreCase);
+            }
+        }
+        finally { File.Delete(path); }
     }
 
     [Fact]

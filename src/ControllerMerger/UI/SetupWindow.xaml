@@ -193,29 +193,8 @@
           <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
             <Button Style="{StaticResource Button}" Content="{Binding SecondaryText}" Command="{Binding SecondaryCommand}"
                     Margin="0,0,10,0" Visibility="{Binding ShowSecondary, Converter={StaticResource BoolToVis}}" />
-            <!-- Primär: im Wartezustand getönt, mit Spinner und nicht klickbar – klar "läuft", nicht "kaputt" -->
-            <Button x:Name="PrimaryButton" Command="{Binding PrimaryCommand}" MinWidth="150" IsDefault="True">
-              <Button.Style>
-                <Style TargetType="Button" BasedOn="{StaticResource Button.Primary}">
-                  <Style.Triggers>
-                    <DataTrigger Binding="{Binding IsBusy}" Value="True">
-                      <Setter Property="Background" Value="{DynamicResource Brush.AccentSubtle}" />
-                      <Setter Property="Foreground" Value="{DynamicResource Brush.AccentText}" />
-                      <Setter Property="ui:Ui.HoverBackground" Value="{DynamicResource Brush.AccentSubtle}" />
-                      <Setter Property="ui:Ui.PressedBackground" Value="{DynamicResource Brush.AccentSubtle}" />
-                      <Setter Property="IsHitTestVisible" Value="False" />
-                      <Setter Property="Focusable" Value="False" />
-                    </DataTrigger>
-                  </Style.Triggers>
-                </Style>
-              </Button.Style>
-              <StackPanel Orientation="Horizontal">
-                <Path Style="{StaticResource Spinner}" Margin="0,0,10,0" VerticalAlignment="Center"
-                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
-                      Visibility="{Binding IsBusy, Converter={StaticResource BoolToVis}}" />
-                <TextBlock Text="{Binding PrimaryText}" VerticalAlignment="Center" />
-              </StackPanel>
-            </Button>
+            <Button Style="{StaticResource Button.Primary}" ui:Ui.IsBusy="{Binding IsBusy}" Content="{Binding PrimaryText}"
+                    Command="{Binding PrimaryCommand}" MinWidth="150" IsDefault="True" />
           </StackPanel>
         </Grid>
       </Border>

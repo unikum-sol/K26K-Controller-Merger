@@ -32,8 +32,6 @@ internal static unsafe partial class Sdl
     public const string HintJoystickHidapiXbox = "SDL_JOYSTICK_HIDAPI_XBOX";
     public const string HintJoystickAllowBackgroundEvents = "SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS";
     public const string HintXInputEnabled = "SDL_XINPUT_ENABLED";
-    public const string HintJoystickHidapiSwitch2 = "SDL_JOYSTICK_HIDAPI_SWITCH2";
-    public const string HintHidapiLibusb = "SDL_HIDAPI_LIBUSB";
     public const string HintCombineJoyCons = "SDL_JOYSTICK_HIDAPI_COMBINE_JOY_CONS";
     public const string HintPs5PlayerLed = "SDL_JOYSTICK_HIDAPI_PS5_PLAYER_LED";
 

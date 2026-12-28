@@ -83,6 +83,15 @@
     <Setter Property="VerticalAlignment" Value="Center" />
     <Setter Property="HorizontalAlignment" Value="Center" />
   </Style>
+  <!-- Warnzeichen vor einer Problemmeldung, in der Farbe der Statusanzeige daneben -->
+  <Style x:Key="Icon.Problem" TargetType="TextBlock" BasedOn="{StaticResource Icon}">
+    <Setter Property="Foreground" Value="{DynamicResource Brush.Danger}" />
+    <Style.Triggers>
+      <DataTrigger Binding="{Binding StatusKind}" Value="{x:Static ui:BadgeKind.Warning}">
+        <Setter Property="Foreground" Value="{DynamicResource Brush.Warning}" />
+      </DataTrigger>
+    </Style.Triggers>
+  </Style>
 
   <!-- ============================================================ Flächen -->
   <Style x:Key="Card" TargetType="Border">
@@ -202,6 +211,43 @@
     </Style.Triggers>
   </Style>
 
+  <!-- Kleiner Lade-Spinner (Kreisbogen), dreht sich, sobald er sichtbar ist (außer Windows-Animationen sind aus) -->
+  <Style x:Key="Spinner" TargetType="Path">
+    <Setter Property="ui:Ui.Animate" Value="{DynamicResource {x:Static SystemParameters.ClientAreaAnimationKey}}" />
+    <Setter Property="Width" Value="14" />
+    <Setter Property="Height" Value="14" />
+    <Setter Property="Stretch" Value="None" />
+    <Setter Property="StrokeThickness" Value="2" />
+    <Setter Property="StrokeStartLineCap" Value="Round" />
+    <Setter Property="StrokeEndLineCap" Value="Round" />
+    <Setter Property="Data" Value="M 7,1 A 6,6 0 1 1 1,7" />
+    <Setter Property="RenderTransformOrigin" Value="0.5,0.5" />
+    <Setter Property="RenderTransform">
+      <Setter.Value>
+        <RotateTransform />
+      </Setter.Value>
+    </Setter>
+    <Style.Triggers>
+      <MultiTrigger>
+        <MultiTrigger.Conditions>
+          <Condition Property="IsVisible" Value="True" />
+          <Condition Property="ui:Ui.Animate" Value="True" />
+        </MultiTrigger.Conditions>
+        <MultiTrigger.EnterActions>
+          <BeginStoryboard x:Name="spin">
+            <Storyboard RepeatBehavior="Forever">
+              <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(RotateTransform.Angle)"
+                               From="0" To="360" Duration="0:0:2" />
+            </Storyboard>
+          </BeginStoryboard>
+        </MultiTrigger.EnterActions>
+        <MultiTrigger.ExitActions>
+          <StopStoryboard BeginStoryboardName="spin" />
+        </MultiTrigger.ExitActions>
+      </MultiTrigger>
+    </Style.Triggers>
+  </Style>
+
   <!-- ============================================================ Buttons -->
   <Style x:Key="Button" TargetType="Button">
     <Setter Property="FontFamily" Value="{StaticResource Font.UI}" />
@@ -226,6 +272,8 @@
                   BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding ui:Ui.CornerRadius}"
                   Padding="{TemplateBinding Padding}">
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+              <Path x:Name="spinner" Style="{StaticResource Spinner}" Stroke="{TemplateBinding Foreground}" Margin="0,0,10,0"
+                    VerticalAlignment="Center" Visibility="Collapsed" />
               <TextBlock x:Name="icon" Text="{TemplateBinding ui:Ui.Icon}" FontFamily="{StaticResource Font.Icons}"
                          FontSize="14" Margin="0,0,8,0" VerticalAlignment="Center" Foreground="{TemplateBinding Foreground}" />
               <ContentPresenter VerticalAlignment="Center" TextElement.Foreground="{TemplateBinding Foreground}" />
@@ -234,6 +282,9 @@
           <ControlTemplate.Triggers>
             <Trigger Property="ui:Ui.Icon" Value="{x:Null}">
               <Setter TargetName="icon" Property="Visibility" Value="Collapsed" />
+            </Trigger>
+            <Trigger Property="ui:Ui.IsBusy" Value="True">
+              <Setter TargetName="spinner" Property="Visibility" Value="Visible" />
             </Trigger>
             <Trigger Property="IsMouseOver" Value="True">
               <Setter TargetName="bd" Property="Background"
@@ -258,6 +309,17 @@
     <Setter Property="BorderThickness" Value="0" />
     <Setter Property="ui:Ui.HoverBackground" Value="{DynamicResource Brush.AccentHover}" />
     <Setter Property="ui:Ui.PressedBackground" Value="{DynamicResource Brush.AccentPressed}" />
+    <Style.Triggers>
+      <!-- Während der eigenen Arbeit getönt, mit Spinner und nicht klickbar – klar "läuft", nicht "kaputt" -->
+      <Trigger Property="ui:Ui.IsBusy" Value="True">
+        <Setter Property="Background" Value="{DynamicResource Brush.AccentSubtle}" />
+        <Setter Property="Foreground" Value="{DynamicResource Brush.AccentText}" />
+        <Setter Property="ui:Ui.HoverBackground" Value="{DynamicResource Brush.AccentSubtle}" />
+        <Setter Property="ui:Ui.PressedBackground" Value="{DynamicResource Brush.AccentSubtle}" />
+        <Setter Property="IsHitTestVisible" Value="False" />
+        <Setter Property="Focusable" Value="False" />
+      </Trigger>
+    </Style.Triggers>
   </Style>
 
   <Style x:Key="Button.Ghost" TargetType="Button" BasedOn="{StaticResource Button}">
@@ -392,43 +454,6 @@
     <Setter Property="Fill" Value="{DynamicResource Brush.TextTertiary}" />
     <Setter Property="VerticalAlignment" Value="Top" />
     <Setter Property="Margin" Value="2,7,12,0" />
-  </Style>
-
-  <!-- Kleiner Lade-Spinner (Kreisbogen), dreht sich, sobald er sichtbar ist (außer Windows-Animationen sind aus) -->
-  <Style x:Key="Spinner" TargetType="Path">
-    <Setter Property="ui:Ui.Animate" Value="{DynamicResource {x:Static SystemParameters.ClientAreaAnimationKey}}" />
-    <Setter Property="Width" Value="14" />
-    <Setter Property="Height" Value="14" />
-    <Setter Property="Stretch" Value="None" />
-    <Setter Property="StrokeThickness" Value="2" />
-    <Setter Property="StrokeStartLineCap" Value="Round" />
-    <Setter Property="StrokeEndLineCap" Value="Round" />
-    <Setter Property="Data" Value="M 7,1 A 6,6 0 1 1 1,7" />
-    <Setter Property="RenderTransformOrigin" Value="0.5,0.5" />
-    <Setter Property="RenderTransform">
-      <Setter.Value>
-        <RotateTransform />
-      </Setter.Value>
-    </Setter>
-    <Style.Triggers>
-      <MultiTrigger>
-        <MultiTrigger.Conditions>
-          <Condition Property="IsVisible" Value="True" />
-          <Condition Property="ui:Ui.Animate" Value="True" />
-        </MultiTrigger.Conditions>
-        <MultiTrigger.EnterActions>
-          <BeginStoryboard x:Name="spin">
-            <Storyboard RepeatBehavior="Forever">
-              <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(RotateTransform.Angle)"
-                               From="0" To="360" Duration="0:0:2" />
-            </Storyboard>
-          </BeginStoryboard>
-        </MultiTrigger.EnterActions>
-        <MultiTrigger.ExitActions>
-          <StopStoryboard BeginStoryboardName="spin" />
-        </MultiTrigger.ExitActions>
-      </MultiTrigger>
-    </Style.Triggers>
   </Style>
 
   <!-- ============================================================ Slider -->
@@ -623,7 +648,9 @@
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="ProgressBar">
-          <Border CornerRadius="2" Background="{TemplateBinding Background}" ClipToBounds="True">
+          <!-- Dünne Linie = ganze Strecke, dicker Balken = Fortschritt; so hängt die Aussage nicht an der Farbe. -->
+          <Grid ClipToBounds="True">
+            <Border Height="1" Margin="0,2,0,0" VerticalAlignment="Top" Background="{TemplateBinding Background}" />
             <Grid x:Name="PART_Track">
               <Border x:Name="PART_Indicator" HorizontalAlignment="Left" CornerRadius="2" Background="{TemplateBinding Foreground}" />
               <Border x:Name="runner" Width="90" HorizontalAlignment="Center" CornerRadius="2"
@@ -633,7 +660,7 @@
                 </Border.RenderTransform>
               </Border>
             </Grid>
-          </Border>
+          </Grid>
           <ControlTemplate.Triggers>
             <Trigger Property="IsIndeterminate" Value="True">
               <Setter TargetName="PART_Indicator" Property="Visibility" Value="Collapsed" />

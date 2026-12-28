@@ -26,13 +26,12 @@ namespace ControllerMerger;
 /// </summary>
 public partial class App : Application
 {
-    private const string MutexName = @"Local\K26KControllerMerger.Instance";
-    private const string ShowEventName = @"Local\K26KControllerMerger.ShowSettings";
     private const int ExitStartFailed = 1;
 
-    private Mutex? _mutex;
-    private EventWaitHandle? _showEvent;
-    private RegisteredWaitHandle? _showWait;
+    /// <summary>Kürzester Abstand, in dem beim Wechsel zum Einstellungsfenster alles neu geprüft wird.</summary>
+    private const long StatusCheckMs = 2000;
+
+    private SingleInstance? _instance;
     private SettingsStore? _store;
     private InputService? _engine;
     private HideService? _hide;
@@ -46,6 +45,9 @@ public partial class App : Application
     private DispatcherTimer? _uiTimer;
     private ThemePreference _appliedTheme;
     private bool _appliedAutostart;
+    private bool _startedByWindows;
+    private HidHideStatus _hideStatus = HidHideStatus.Unknown;
+    private long _statusCheckedAt;
     private bool _started;
     private bool _confirmUpdate;
     private bool _reopenSettings;
@@ -78,18 +80,23 @@ public partial class App : Application
         }
 
         // ---------------------------------------------------------- Einzelinstanz
-        _mutex = new Mutex(true, MutexName, out bool isFirst);
-        if (!isFirst)
+        // Startet Windows die App ein zweites Mal (Autostart und Neustart nach der Einrichtung), bleibt es still.
+        _startedByWindows = e.Args.Contains(Autostart.Argument);
+        try
         {
-            // Startet Windows die App ein zweites Mal (Autostart und Neustart nach der Einrichtung), bleibt es still.
-            if (!e.Args.Contains(Autostart.Argument)) ShowRunningInstance();
-            _mutex.Dispose();
-            _mutex = null;
+            _instance = SingleInstance.TryAcquire(() => Dispatcher.BeginInvoke(OpenSettings));
+            if (_instance is null && !_startedByWindows) SingleInstance.ShowRunning();
+        }
+        catch (UnauthorizedAccessException)
+        {
+            Loc.SetLanguage(AppSettings.Load(SettingsStore.DefaultPath).Language ?? Loc.SystemDefault);
+            if (!_startedByWindows) MessageBox.Show(Loc.T("AlreadyRunning"), "K26K Controller Merger", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        if (_instance is null)
+        {
             Shutdown();
             return;
         }
-        _showEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ShowEventName);
-        _showWait = ThreadPool.RegisterWaitForSingleObject(_showEvent, (_, _) => Dispatcher.BeginInvoke(OpenSettings), null, -1, false);
 
         _confirmUpdate = e.Args.Contains(PendingUpdate.UpdatedArgument);
         DispatcherUnhandledException += OnUiError;
@@ -126,7 +133,7 @@ public partial class App : Application
         }
         if (!_store.Current.SetupCompleted) _store.Update(s => s.SetupCompleted = true);
 
-        // Autostart-Eintrag reparieren, falls die EXE verschoben wurde.
+        // Autostart-Eintrag reparieren, falls die EXE verschoben wurde. Eine Sperre in Windows bleibt dabei bestehen.
         _appliedAutostart = _store.Current.Autostart;
         if (_appliedAutostart && !Autostart.IsEnabled()) Autostart.Set(true);
 
@@ -136,11 +143,16 @@ public partial class App : Application
 
         // Verstecken über HidHide: eigener Worker, bekommt Controller-Liste und Einstellungen.
         _hide = new HideService();
-        _hide.UpdateSettings(_store.Current);
-        _hide.Changed += () => Dispatcher.BeginInvoke(() => _vm?.RefreshHide());
+        _hide.SetHidden(PadPreferences.IdsToHide(_store.Current, []));
+        _hide.Changed += () =>
+        {
+            _engine.SetDeviceIds(_hide.DeviceIds);
+            Dispatcher.BeginInvoke(OnHideChanged);
+        };
 
         SetSuspended(Native.IsSessionDisconnected());
         SystemEvents.SessionSwitch += OnSessionSwitch;
+        SystemEvents.PowerModeChanged += OnPowerModeChanged;
 
         _hide.Start();
         _engine.StatusChanged += s =>
@@ -152,7 +164,7 @@ public partial class App : Application
 
         _tray = new TrayController(CreatePopup, OpenSettings, ShowUpdates);
         _updates = new UpdateService(_store, _tray.NotifyUpdate, RestartForUpdate);
-        _vm = new MainViewModel(_store, OpenSettings, () => Shutdown(), RepairDriver, _hide, _updates, ShowUpdates);
+        _vm = new MainViewModel(_store, OpenSettings, () => Shutdown(), RepairDriver, _hide, _updates, ShowUpdates, Autostart.Unblock);
         _vm.UpdateDriver(driver);
         _store.Changed += OnSettingsChanged;
         _tray.Update(_engine.Snapshot);
@@ -179,24 +191,48 @@ public partial class App : Application
     private void OnEngineStatus(EngineSnapshot snapshot)
     {
         _tray?.Update(snapshot);
+        // Der Treiber kann entfernt oder installiert worden sein, während das Fenster offen ist.
+        if (_settings is not null && _vm is not null && (snapshot.State == EngineState.DriverMissing) == _vm.DriverOk)
+            _vm.UpdateDriver(DriverCheck.Check());
         if (!_confirmUpdate || snapshot.State == EngineState.Starting) return;
         _confirmUpdate = false;
         PendingUpdate.SignalReady(); // Tray-Symbol da, Engine läuft → die bisherige Version kann sich beenden
     }
 
-    // ------------------------------------------------------------------ Fenster
-
-    private static void ShowRunningInstance()
+    /// <summary>Der HidHide-Worker hat Controller zugeordnet oder einen anderen Zustand von HidHide festgestellt.</summary>
+    private void OnHideChanged()
     {
-        try
-        {
-            using var show = EventWaitHandle.OpenExisting(ShowEventName);
-            // Nur der gerade gestartete Prozess darf Fenster nach vorn holen; er gibt dieses Recht weiter.
-            Native.AllowSetForegroundWindow(Native.AnyProcess);
-            show.Set();
-        }
-        catch (Exception ex) when (ex is WaitHandleCannotBeOpenedException or UnauthorizedAccessException or IOException) { }
+        _store!.TryUpdate(s => PadPreferences.Learn(s, ConnectedPads()));
+        _hide!.SetHidden(PadPreferences.IdsToHide(_store.Current, ConnectedPads()));
+        PlanResume(_hide.Status);
+        _vm?.RefreshHide();
     }
+
+    private List<PadIdentity> ConnectedPads()
+    {
+        var ids = _hide!.DeviceIds;
+        return [.. _engine!.Snapshot.Pads.Select(p => p.Identity(ids.GetValueOrDefault(p.InstanceId)))];
+    }
+
+    /// <summary>
+    /// Wird HidHide erst nach einem Neustart aktiv, kündigt die Oberfläche an, dass die App danach von selbst startet. Das
+    /// muss auch stimmen, wenn der Nutzer Windows über das Startmenü neu startet – also gleich vormerken.
+    /// </summary>
+    private void PlanResume(HidHideStatus status)
+    {
+        if (status == _hideStatus || status == HidHideStatus.Unknown) return;
+        bool first = _hideStatus == HidHideStatus.Unknown;
+        if (status == HidHideStatus.RestartRequired)
+        {
+            // Hat Windows die App gestartet und der Treiber fehlt noch immer, hilft auch der nächste Neustart kaum. Sonst
+            // würde die App von nun an jedes Mal mit Windows starten.
+            if (!first || !_startedByWindows) Autostart.ResumeAfterReboot();
+        }
+        else if (first || _hideStatus == HidHideStatus.RestartRequired) Autostart.CancelResume();
+        _hideStatus = status;
+    }
+
+    // ------------------------------------------------------------------ Fenster
 
     private StatusPopup CreatePopup()
     {
@@ -220,13 +256,27 @@ public partial class App : Application
         {
             _settings = new SettingsWindow { DataContext = _vm };
             _settings.Closed += (_, _) => { _settings = null; UpdateUiTimer(); };
-            _vm.UpdateDriver(DriverCheck.Check());
-            _vm.Updates.Refresh(); // "heute" kann inzwischen gestern sein
+            _settings.Activated += (_, _) => RefreshStatus();
+            RefreshStatus();
         }
         _vm.Update(_engine.Snapshot);
         _settings.Show();
         BringToFront(_settings);
         UpdateUiTimer();
+    }
+
+    /// <summary>
+    /// Prüft, was sich außerhalb der App ändern kann: Treiber, HidHide, Autostart. Geschieht jedes Mal, wenn das Fenster nach
+    /// vorn kommt – etwa nachdem der Nutzer im Task-Manager oder in einem Installer war.
+    /// </summary>
+    private void RefreshStatus()
+    {
+        if (_vm is null || Environment.TickCount64 - _statusCheckedAt < StatusCheckMs) return;
+        _statusCheckedAt = Environment.TickCount64;
+        _vm.UpdateDriver(DriverCheck.Check());
+        _vm.AutostartBlocked = Autostart.IsBlocked();
+        _vm.Updates.Refresh(); // "heute" kann inzwischen gestern sein
+        _hide?.Refresh();
     }
 
     private void ShowUpdates()
@@ -244,6 +294,7 @@ public partial class App : Application
     private (bool Completed, DriverInfo Driver) RunSetup(DriverInfo driver, bool firstRun)
     {
         var vm = new SetupViewModel(driver, firstRun);
+        vm.ResumeInstallation();
         _setup = new SetupWindow(vm);
         try { _setup.ShowDialog(); }
         finally { _setup = null; }
@@ -285,7 +336,7 @@ public partial class App : Application
     private void OnSettingsChanged(AppSettings s)
     {
         _engine?.ApplySettings(s);
-        _hide?.UpdateSettings(s);
+        _hide?.SetHidden(PadPreferences.IdsToHide(s, ConnectedPads()));
         Loc.SetLanguage(s.Language ?? Loc.SystemDefault); // no-op if unchanged; switches live otherwise
         if (s.Theme != _appliedTheme)
         {
@@ -314,6 +365,15 @@ public partial class App : Application
         }
     }
 
+    /// <summary>
+    /// Im Energiesparmodus kann Windows die Xbox-Plätze neu verteilen, ohne dass SDL davon erfährt: Die Zuordnung der Controller
+    /// stimmt dann nicht mehr.
+    /// </summary>
+    private void OnPowerModeChanged(object sender, PowerModeChangedEventArgs e)
+    {
+        if (e.Mode == PowerModes.Resume) _hide?.Refresh();
+    }
+
     private void SetSuspended(bool suspended)
     {
         _engine?.SetSuspended(suspended);
@@ -333,19 +393,15 @@ public partial class App : Application
     protected override void OnExit(ExitEventArgs e)
     {
         SystemEvents.SessionSwitch -= OnSessionSwitch;
+        SystemEvents.PowerModeChanged -= OnPowerModeChanged;
+        if (!_sessionEnding) Autostart.CancelProvisionalResume(); // der Nutzer beendet sie: Dann kommt sie nicht von selbst wieder
         _updates?.Dispose();
         _tray?.Dispose();
         if (_pendingUpdate is null) _hide?.Dispose(); // versteckte Controller wieder sichtbar machen
         else _hide?.HandOver();
         _engine?.Dispose();
         _store?.Dispose();
-        _showWait?.Unregister(null);
-        _showEvent?.Dispose();
-        if (_mutex is not null)
-        {
-            try { _mutex.ReleaseMutex(); } catch (Exception) { }
-            _mutex.Dispose();
-        }
+        _instance?.Dispose();
         if (_engine is not null) Log.Info("Beendet.");
         base.OnExit(e);
 

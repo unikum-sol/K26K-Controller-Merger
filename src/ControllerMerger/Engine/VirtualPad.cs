@@ -13,6 +13,9 @@ namespace ControllerMerger.Engine;
 /// </summary>
 internal sealed class VirtualPad : IDisposable
 {
+    /// <summary>Windows hat dem virtuellen Controller keinen Platz gegeben: Alle vier XInput-Slots sind belegt.</summary>
+    public const int NoFreeSlot = -2;
+
     private ViGEmClient? _client;
     private IXbox360Controller? _pad;
 
@@ -36,11 +39,13 @@ internal sealed class VirtualPad : IDisposable
     private void OnFeedback(object sender, Xbox360FeedbackReceivedEventArgs e) =>
         RumbleReceived?.Invoke(e.LargeMotor, e.SmallMotor);
 
-    /// <summary>XInput-Slot (0–3) des virtuellen Pads oder -1, solange Windows noch keinen zugewiesen hat.</summary>
+    /// <summary>
+    /// XInput-Slot (0–3) des virtuellen Pads, -1, solange Windows noch keinen gemeldet hat, oder <see cref="NoFreeSlot"/>.
+    /// </summary>
     public int TryGetUserIndex()
     {
         if (_pad is null) return -1;
-        try { return _pad.UserIndex; }
+        try { return _pad.UserIndex is var slot and <= 3 ? slot : NoFreeSlot; } // ViGEm meldet ohne Slot 255
         catch (Xbox360UserIndexNotReportedException) { return -1; }
         catch (Exception) { return -1; }
     }

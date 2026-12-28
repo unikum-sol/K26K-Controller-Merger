@@ -192,7 +192,7 @@
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                   </Grid.ColumnDefinitions>
-                  <TextBlock Style="{StaticResource Icon}" Text="&#xE7BA;" FontSize="18" Foreground="{DynamicResource Brush.Danger}" />
+                  <TextBlock Text="&#xE7BA;" FontSize="18" Style="{StaticResource Icon.Problem}" VerticalAlignment="Top" Margin="0,2,0,0" />
                   <StackPanel Grid.Column="1" Margin="16,0,16,0" VerticalAlignment="Center">
                     <TextBlock Style="{StaticResource Text.Strong}" Text="{Binding ProblemTitle}" />
                     <TextBlock Style="{StaticResource Text.Wrap}" Text="{Binding ProblemText}" Margin="0,3,0,0" />
@@ -233,13 +233,17 @@
                 <StackPanel Grid.Column="1" Margin="16,0,16,0" VerticalAlignment="Center">
                   <TextBlock Style="{StaticResource Text.Strong}" Text="{ui:T HhSetupTitle}" />
                   <TextBlock Style="{StaticResource Text.Wrap}" Text="{ui:T HhSetupText}" Margin="0,3,0,0" />
-                  <TextBlock Style="{StaticResource Text.Caption}" Text="{ui:T HhSetupCaption}" Margin="0,6,0,0" TextWrapping="Wrap" />
+                  <TextBlock Style="{StaticResource Text.Caption}" Text="{ui:T HhSetupCaption}" Margin="0,6,0,0" TextWrapping="Wrap"
+                             Visibility="{Binding HideInstallerOpen, Converter={StaticResource BoolToVis}, ConverterParameter=invert}" />
+                  <TextBlock Style="{StaticResource Text.Wrap}" Text="{ui:T HhInstallerOpen}" Margin="0,6,0,0"
+                             Foreground="{DynamicResource Brush.Text}"
+                             Visibility="{Binding HideInstallerOpen, Converter={StaticResource BoolToVis}}" />
                   <TextBlock Style="{StaticResource Text.Wrap}" Text="{Binding HideInstallError}" Margin="0,6,0,0"
                              Foreground="{DynamicResource Brush.Danger}"
                              Visibility="{Binding HasHideInstallError, Converter={StaticResource BoolToVis}}" />
                 </StackPanel>
-                <Button Grid.Column="2" Style="{StaticResource Button.Primary}" Content="{Binding HideInstallButtonText}"
-                        Command="{Binding InstallHidHideCommand}" VerticalAlignment="Center" />
+                <Button Grid.Column="2" Style="{StaticResource Button.Primary}" ui:Ui.IsBusy="{Binding HideInstalling}"
+                        Content="{Binding HideInstallButtonText}" Command="{Binding InstallHidHideCommand}" VerticalAlignment="Center" />
               </Grid>
             </Border>
 
@@ -274,7 +278,7 @@
                 <TextBlock Style="{StaticResource Icon}" Text="&#xE7BA;" FontSize="18" Foreground="{DynamicResource Brush.Warning}"
                            VerticalAlignment="Top" Margin="0,2,0,0" />
                 <StackPanel Grid.Column="1" Margin="16,0,0,0" VerticalAlignment="Center">
-                  <TextBlock Style="{StaticResource Text.Strong}" Text="{ui:T HhProblemTitle}" />
+                  <TextBlock Style="{StaticResource Text.Strong}" Text="{Binding HideProblemTitle}" />
                   <TextBlock Style="{StaticResource Text.Wrap}" Text="{Binding HideProblemText}" Margin="0,3,0,0" />
                 </StackPanel>
               </Grid>
@@ -504,15 +508,12 @@
                             Visibility="{Binding ShowCancel, Converter={StaticResource BoolToVis}}" />
                   </Grid>
                 </Grid>
-                <!-- Der Fortschritt läuft auf der Trennlinie und braucht so keinen eigenen Platz: Darunter verschiebt sich nichts.
-                     Dünne Linie = ganze Strecke, dicker Balken = Fortschritt; so hängt die Aussage nicht an der Farbe. -->
+                <!-- Der Fortschritt läuft auf der Trennlinie und braucht so keinen eigenen Platz: Darunter verschiebt sich nichts. -->
                 <Grid>
                   <Border Style="{StaticResource Divider}" />
-                  <Grid Margin="20,-2,20,-1" Visibility="{Binding ShowProgress, Converter={StaticResource BoolToVis}}">
-                    <Border Height="1" Margin="0,2,0,0" VerticalAlignment="Top" Background="{DynamicResource Brush.Track}" />
-                    <ProgressBar Background="Transparent" Maximum="1" Value="{Binding Progress, Mode=OneWay}"
-                                 IsIndeterminate="{Binding Indeterminate}" AutomationProperties.Name="{Binding Title}" />
-                  </Grid>
+                  <ProgressBar Margin="20,-2,20,-1" Maximum="1" Value="{Binding Progress, Mode=OneWay}"
+                               IsIndeterminate="{Binding Indeterminate}" AutomationProperties.Name="{Binding Title}"
+                               Visibility="{Binding ShowProgress, Converter={StaticResource BoolToVis}}" />
                 </Grid>
                 <!-- Vier Stufen brauchen mehr Platz als neben dem Text bleibt → eigene Zeile -->
                 <StackPanel Margin="20,16,20,18">
@@ -543,7 +544,7 @@
                 </ui:SettingRow>
                 <Border Style="{StaticResource Divider}" />
                 <ui:SettingRow Title="{ui:T GenAutostart}"
-                               Description="{ui:T GenAutostartDesc}">
+                               Description="{Binding AutostartDescription}">
                   <CheckBox Style="{StaticResource Toggle.OnOff}" IsChecked="{Binding Autostart}" AutomationProperties.Name="{ui:T GenAutostart}" />
                 </ui:SettingRow>
               </StackPanel>
@@ -650,8 +651,10 @@
               </Grid>
             </Border>
 
-            <Button Style="{StaticResource Button.Link}" HorizontalAlignment="Left" Margin="-8,14,0,0" ui:Ui.Icon="&#xE8A7;"
-                    Content="{ui:T GenOpenLog}" Command="{Binding OpenLogCommand}" />
+            <StackPanel Orientation="Horizontal" Margin="-8,14,0,0">
+              <Button Style="{StaticResource Button.Link}" ui:Ui.Icon="&#xE8A7;" Content="{ui:T GenOpenLog}" Command="{Binding OpenLogCommand}" />
+              <Button Style="{StaticResource Button.Link}" ui:Ui.Icon="&#xED25;" Content="{ui:T GenLicenses}" Command="{Binding OpenLicensesCommand}" Margin="8,0,0,0" />
+            </StackPanel>
           </StackPanel>
         </Grid>
       </ScrollViewer>

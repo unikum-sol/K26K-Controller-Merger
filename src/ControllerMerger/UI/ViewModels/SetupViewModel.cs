@@ -42,6 +42,7 @@ internal sealed class SetupViewModel : ObservableObject
     private string? _error;
     private CancellationTokenSource? _cts;
     private int _activeStep = -1;
+    private bool _installerOpen;
 
     public SetupViewModel(DriverInfo driver, bool firstRun)
     {
@@ -107,6 +108,14 @@ internal sealed class SetupViewModel : ObservableObject
 
     public bool IsBusy => Stage == SetupStage.Working;
 
+    /// <summary>
+    /// Laden und Prüfen lassen sich abbrechen. Der Installer nicht: Er gehört Windows und liefe auch ohne dieses Fenster weiter,
+    /// also gibt es dann auch keinen Knopf dafür. Das Fenster lässt sich trotzdem jederzeit schließen.
+    /// </summary>
+    public bool CanCancel => IsBusy && _activeStep < InstallStep;
+
+    private const int InstallStep = 2;
+
     /// <summary>Bei "installiert, aber nicht aktiv" ist Neustart + erneut prüfen der wahrscheinlichste Weg.</summary>
     private bool PreferRecheck => Driver.Status is DriverStatus.AccessFailed or DriverStatus.Unknown;
 
@@ -118,7 +127,7 @@ internal sealed class SetupViewModel : ObservableObject
         {
             0 => Loc.T("BtnDownloading"),
             1 => Loc.T("BtnVerifying"),
-            _ => Loc.T("BtnInstalling"),
+            _ => Loc.T(_installerOpen ? "BtnWaiting" : "BtnInstalling"),
         },
         SetupStage.Success => Loc.T("BtnDone"),
         SetupStage.RebootRequired => Loc.T("BtnRebootNow"),
@@ -127,7 +136,7 @@ internal sealed class SetupViewModel : ObservableObject
 
     public string SecondaryText => Stage switch
     {
-        SetupStage.Working => Loc.T("BtnCancel"),
+        SetupStage.Working => CanCancel ? Loc.T("BtnCancel") : "",
         SetupStage.RebootRequired => Loc.T("BtnLater"),
         SetupStage.Success => "",
         SetupStage.Welcome => Loc.T("BtnCancel"),
@@ -181,6 +190,8 @@ internal sealed class SetupViewModel : ObservableObject
             else if (i == index) s.State = StepState.Active;
         }
         Raise(nameof(PrimaryText));
+        Raise(nameof(SecondaryText));
+        Raise(nameof(ShowSecondary));
         Raise(nameof(StepCounterText));
     }
 
@@ -238,8 +249,8 @@ internal sealed class SetupViewModel : ObservableObject
 
     private void OnSecondary()
     {
-        if (Stage == SetupStage.Working) { _cts?.Cancel(); return; }
-        Dismissed?.Invoke();
+        if (CanCancel) _cts?.Cancel();
+        else if (!IsBusy) Dismissed?.Invoke();
     }
 
     private void Recheck()
@@ -250,41 +261,31 @@ internal sealed class SetupViewModel : ObservableObject
         else GoTo(Stage, Loc.T("ErrStillUnavailable") + " " + Driver.Detail);
     }
 
+    /// <summary>Ist der Installer einer früheren Einrichtung noch offen, geht es gleich mit dem Warten auf ihn weiter.</summary>
+    public void ResumeInstallation()
+    {
+        if (DriverInstaller.IsRunning(InstallerSpec.ViGEmBus)) _ = RunAsync();
+    }
+
     private async Task RunAsync()
     {
         _cts = new CancellationTokenSource();
-        var ct = _cts.Token;
         foreach (var s in InstallSteps) { s.State = StepState.Pending; s.Progress = 0; s.Indeterminate = false; }
         _activeStep = 0;
         GoTo(SetupStage.Working);
 
-        string? installer = null;
         try
         {
-            // 1) Download
-            SetActiveStep(0);
-            var download = InstallSteps[0];
-            installer = await DriverInstaller.DownloadAsync(InstallerSpec.ViGEmBus, new Progress<double>(p => download.Progress = p), ct);
+            int? code = await DriverInstaller.InstallAsync(InstallerSpec.ViGEmBus, OnPhase,
+                new Progress<double>(p => InstallSteps[0].Progress = p), _cts.Token);
 
-            // 2) Prüfen
-            SetActiveStep(1);
-            InstallSteps[1].Indeterminate = true;
-            await Task.Run(() => DriverInstaller.Verify(InstallerSpec.ViGEmBus, installer), ct);
-
-            // 3) Installieren
-            SetActiveStep(2);
-            var install = InstallSteps[2];
-            install.Indeterminate = true;
-            int code = await DriverInstaller.RunElevatedAsync(InstallerSpec.ViGEmBus, installer, ct);
-            if (code == DriverInstaller.ExitUserCancel)
-                throw new SetupCancelledException(Loc.T("ErrInstallerCancelled"));
-
-            // 4) Kontrolle: Treiber kann einige Sekunden brauchen, bis er erreichbar ist.
+            // Kontrolle: Treiber kann einige Sekunden brauchen, bis er erreichbar ist.
+            var install = InstallSteps[InstallStep];
             install.Detail = Loc.T("StepChecking");
             DriverInfo info = DriverCheck.Check();
-            for (int i = 0; i < 20 && !info.IsOk && !ct.IsCancellationRequested; i++)
+            for (int i = 0; i < 20 && !info.IsOk; i++)
             {
-                await Task.Delay(500, ct);
+                await Task.Delay(500);
                 info = DriverCheck.Check();
             }
             Driver = info;
@@ -292,11 +293,11 @@ internal sealed class SetupViewModel : ObservableObject
             // Nur der Installer selbst (oder ein erfolgreicher Lauf mit noch nicht aktivem Treiber) spricht für einen Neustart –
             // eine alte, schon vorher vorhandene Version beweist nach einem Installationsfehler nichts.
             bool restart = code is DriverInstaller.ExitRebootRequired or DriverInstaller.ExitRebootInitiated ||
-                           code == DriverInstaller.ExitSuccess && !info.IsOk && info.Version is not null;
+                           code is DriverInstaller.ExitSuccess or null && !info.IsOk && info.Version is not null;
             if (!info.IsOk && !restart)
             {
                 FailActive();
-                GoTo(SetupStage.Failed, Loc.F("ErrInstallerCode", code) + " " + info.Detail);
+                GoTo(SetupStage.Failed, code is null ? Loc.T("ErrInstallerCancelled") : Loc.F("ErrInstallerCode", code) + " " + info.Detail);
                 return;
             }
             SetActiveStep(3); // alle erledigt
@@ -329,10 +330,22 @@ internal sealed class SetupViewModel : ObservableObject
         }
         finally
         {
-            DriverInstaller.Cleanup(installer);
             _cts.Dispose();
             _cts = null;
         }
+    }
+
+    /// <summary>Öffentlich für den Screenshot-Modus.</summary>
+    public void OnPhase(InstallPhase phase)
+    {
+        _installerOpen = phase == InstallPhase.AlreadyOpen;
+        SetActiveStep(_installerOpen ? InstallStep : (int)phase);
+        InstallSteps[_activeStep].Indeterminate = phase != InstallPhase.Download;
+        if (_activeStep != InstallStep) return;
+        Message = Loc.T(_installerOpen ? "SuInstallerOpenText" : "SuInstallingText");
+        if (!_installerOpen) return;
+        Title = Loc.T("SuInstallerOpenTitle");
+        InstallSteps[InstallStep].Detail = Loc.T("StepInstallerOpen"); // nach Administratorrechten hat Windows längst gefragt
     }
 
     private void FailActive()

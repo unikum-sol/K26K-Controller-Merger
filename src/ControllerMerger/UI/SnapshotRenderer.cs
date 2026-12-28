@@ -49,6 +49,7 @@ internal static class SnapshotRenderer
         var empty = running with { Pads = [] };
         var missing = new EngineSnapshot(EngineState.DriverMissing, -1, [], 0, 4, "3.4.20",
             "ViGEmBus wurde nicht gefunden.", GamepadState.Neutral);
+        var noSlot = new EngineSnapshot(EngineState.NoFreeSlot, -1, [], 250, 4, "3.4.20", null, GamepadState.Neutral);
 
         foreach (bool dark in new[] { true, false })
         {
@@ -82,10 +83,24 @@ internal static class SnapshotRenderer
             hide.Status = HidHideStatus.NotInstalled;
             vm.Update(running);
             RenderWindow(new SettingsWindow { DataContext = vm }, 920, 860, Path.Combine(dir, $"settings-hidhide-setup-{t}.png"));
+            vm.SetHidePhase(InstallPhase.AlreadyOpen);
+            RenderWindow(new SettingsWindow { DataContext = vm }, 920, 860, Path.Combine(dir, $"settings-hidhide-installer-open-{t}.png"));
+            vm.SetHidePhase(null);
             hide.Status = HidHideStatus.RestartRequired;
             vm.Update(running);
             RenderWindow(new SettingsWindow { DataContext = vm }, 920, 860, Path.Combine(dir, $"settings-hidhide-restart-{t}.png"));
             hide.Status = HidHideStatus.Ready;
+            hide.ProblemKey = HideService.JournalProblem;
+            vm.Update(running);
+            RenderWindow(new SettingsWindow { DataContext = vm }, 920, 860, Path.Combine(dir, $"settings-hidhide-problem-{t}.png"));
+            hide.ProblemKey = null;
+
+            // Alle vier Xbox-Plätze belegt; Autostart im Task-Manager abgeschaltet.
+            vm.Update(noSlot);
+            RenderPage(vm, SettingsWindow.Page.Overview, 680, Path.Combine(dir, $"settings-noslot-{t}.png"));
+            RenderWindow(new StatusPopup { DataContext = vm }, 384, null, Path.Combine(dir, $"popup-noslot-{t}.png"), backdrop);
+            vm.Update(running);
+            RenderAutostartBlocked(vm, store, Path.Combine(dir, $"settings-autostart-blocked-{t}.png"));
 
             vm.Update(empty);
             RenderWindow(new SettingsWindow { DataContext = vm }, 920, 680, Path.Combine(dir, $"settings-empty-{t}.png"));
@@ -97,6 +112,11 @@ internal static class SnapshotRenderer
             setup.InstallSteps[0].Progress = 1;
             setup.InstallSteps[1].Progress = 0.62;
             RenderWindow(new SetupWindow { DataContext = setup }, 540, 600, Path.Combine(dir, $"setup-working-{t}.png"));
+
+            setup.OnPhase(InstallPhase.Install);
+            RenderWindow(new SetupWindow { DataContext = setup }, 540, 600, Path.Combine(dir, $"setup-installing-{t}.png"));
+            setup.OnPhase(InstallPhase.AlreadyOpen);
+            RenderWindow(new SetupWindow { DataContext = setup }, 540, 600, Path.Combine(dir, $"setup-installer-open-{t}.png"));
 
             setup.GoTo(SetupStage.Success, activeStep: 3);
             RenderWindow(new SetupWindow { DataContext = setup }, 540, 600, Path.Combine(dir, $"setup-success-{t}.png"));
@@ -124,12 +144,23 @@ internal static class SnapshotRenderer
         foreach (var page in Enum.GetValues<SettingsWindow.Page>())
             RenderPage(vm, page, 680, Path.Combine(dir, $"en-settings-{page.ToString().ToLowerInvariant()}-dark.png"));
         RenderUpdateStates(vm, store, Path.Combine(dir, "en-update-states-dark.png"));
+        RenderAutostartBlocked(vm, store, Path.Combine(dir, "en-settings-autostart-blocked-dark.png"));
+        vm.Update(noSlot);
+        RenderPage(vm, SettingsWindow.Page.Overview, 680, Path.Combine(dir, "en-settings-noslot-dark.png"));
+        var enBackdrop = new SolidColorBrush(Color.FromRgb(0x2A, 0x2F, 0x38));
+        RenderWindow(new StatusPopup { DataContext = vm }, 384, null, Path.Combine(dir, "en-popup-noslot-dark.png"), enBackdrop);
         hide.Status = HidHideStatus.NotInstalled;
         vm.Update(running);
         RenderWindow(new SettingsWindow { DataContext = vm }, 920, 860, Path.Combine(dir, "en-settings-hidhide-setup-dark.png"));
+        vm.SetHidePhase(InstallPhase.AlreadyOpen);
+        RenderWindow(new SettingsWindow { DataContext = vm }, 920, 860, Path.Combine(dir, "en-settings-hidhide-installer-open-dark.png"));
+        vm.SetHidePhase(null);
         hide.Status = HidHideStatus.Ready;
+        hide.ProblemKey = HideService.JournalProblem;
         vm.Update(running);
-        var enBackdrop = new SolidColorBrush(Color.FromRgb(0x2A, 0x2F, 0x38));
+        RenderWindow(new SettingsWindow { DataContext = vm }, 920, 860, Path.Combine(dir, "en-settings-hidhide-problem-dark.png"));
+        hide.ProblemKey = null;
+        vm.Update(running);
         RenderWindow(new StatusPopup { DataContext = vm }, 384, null, Path.Combine(dir, "en-popup-dark.png"), enBackdrop);
         updates.Available = NewVersion;
         vm.Updates.Refresh();
@@ -137,8 +168,13 @@ internal static class SnapshotRenderer
         RenderPage(vm, SettingsWindow.Page.General, 680, Path.Combine(dir, "en-settings-update-dark.png"));
         updates.Available = null;
         vm.Updates.Refresh();
-        RenderWindow(new SetupWindow { DataContext = new SetupViewModel(new DriverInfo(DriverStatus.NotInstalled, null, ""), firstRun: true) },
-            540, 600, Path.Combine(dir, "en-setup-welcome-dark.png"));
+        var enSetup = new SetupViewModel(new DriverInfo(DriverStatus.NotInstalled, null, ""), firstRun: true);
+        RenderWindow(new SetupWindow { DataContext = enSetup }, 540, 600, Path.Combine(dir, "en-setup-welcome-dark.png"));
+        enSetup.GoTo(SetupStage.Working);
+        enSetup.OnPhase(InstallPhase.Install);
+        RenderWindow(new SetupWindow { DataContext = enSetup }, 540, 600, Path.Combine(dir, "en-setup-installing-dark.png"));
+        enSetup.OnPhase(InstallPhase.AlreadyOpen);
+        RenderWindow(new SetupWindow { DataContext = enSetup }, 540, 600, Path.Combine(dir, "en-setup-installer-open-dark.png"));
         RenderWindow(new SetupWindow { DataContext = new SetupViewModel(new DriverInfo(DriverStatus.AccessFailed, "1.22.0", ""), firstRun: false) },
             540, 600, Path.Combine(dir, "en-setup-repair-dark.png"));
         Loc.SetLanguage(UiLanguage.German);
@@ -154,11 +190,11 @@ internal static class SnapshotRenderer
     private sealed class FakeHide : IHideSource
     {
         public HidHideStatus Status { get; set; } = HidHideStatus.Ready;
-        public string? ProblemKey => null;
-        public PadHideInfo? Get(string padKey) => padKey switch
+        public string? ProblemKey { get; set; }
+        public PadHideInfo? Get(uint padId) => padId switch
         {
-            "ds" => new(@"HID\VID_054C&PID_0CE6\DS", Status == HidHideStatus.Ready),
-            "xb" => new(@"USB\VID_045E&PID_0B12\XB", Status == HidHideStatus.Ready),
+            1 => new(@"HID\VID_054C&PID_0CE6\DS", Status == HidHideStatus.Ready), // schon versteckt
+            2 => new(@"USB\VID_045E&PID_0B12\XB", Status == HidHideStatus.Ready && ProblemKey is null),
             _ => new(null, false),
         };
         public event Action? Changed { add { } remove { } }
@@ -219,6 +255,15 @@ internal static class SnapshotRenderer
         var sheet = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(24, 12, 24, 12) };
         foreach (var column in columns) sheet.Children.Add(column);
         RenderWindow(new Window { Content = sheet }, 2 * cardWidth + 3 * 24, null, path);
+    }
+
+    private static void RenderAutostartBlocked(MainViewModel vm, SettingsStore store, string path)
+    {
+        store.Update(s => s.Autostart = true);
+        vm.AutostartBlocked = true;
+        RenderPage(vm, SettingsWindow.Page.General, 1480, path);
+        vm.AutostartBlocked = false;
+        store.Update(s => s.Autostart = false);
     }
 
     private static void RenderPage(MainViewModel vm, SettingsWindow.Page page, double height, string path)
