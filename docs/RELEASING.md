@@ -67,7 +67,7 @@ Since 1.4, installed apps update themselves. A version that is already installed
 | `--update-failed` | start of the restored previous version; it shows that the update didn't work |
 | `--show-updates` | added when the settings were open before the update; opens them again |
 
-New versions must be able to read the settings file of older ones, and older versions the file of newer ones (after a rollback by hand).
+New versions must be able to read the settings file of older ones, and older versions the file of newer ones (after a rollback by hand). The same applies to `hidhide.json`: during an update, controllers stay hidden, and the old version hands over its HidHide entries to the new one in this file.
 
 ## Testing updates locally
 

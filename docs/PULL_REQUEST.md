@@ -2,7 +2,7 @@
 
 ## Summary
 
-This change adds a tray tool for Windows 10/11 x64. It permanently creates **one** virtual Xbox 360 controller via **ViGEmBus** and merges the input of **every** connected gamepad into it: Xbox, DualShock 4, DualSense, Switch Pro, Joy-Cons, HID/DirectInput, and Switch 2. Two people can then steer one character at the same time, for example a parent helping a child.
+This change adds a tray tool for Windows 10/11 x64. It permanently creates **one** virtual Xbox 360 controller via **ViGEmBus** and merges the input of **every** connected gamepad into it: Xbox, DualShock 4, DualSense, Switch Pro, Joy-Cons, and HID/DirectInput. Two people can then steer one character at the same time, for example a parent helping a child.
 
 ## What's included
 
@@ -17,7 +17,7 @@ This change adds a tray tool for Windows 10/11 x64. It permanently creates **one
 | UI | Tray (right-click status popup, double-click settings), custom design system with light/dark following Windows, German/English switchable live |
 | Settings | Dead zone, stick mode, invert axes, polling interval, rumble, autostart, color scheme, pause individual controllers |
 | Quality | 20 unit tests (merge logic, settings), structured logging, atomic settings writes, single instance |
-| Distribution | Self-contained single-file EXE (≈ 73 MB compressed), no .NET install needed |
+| Distribution | Self-contained single-file EXE (≈ 74 MB compressed), no .NET install needed |
 | License | GNU AGPL v3.0 |
 
 ## Decision process

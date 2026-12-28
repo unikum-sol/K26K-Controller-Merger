@@ -27,7 +27,7 @@ Four Claude models with fixed, complementary roles. Each member rated independen
 | [2](design/round-2.md) | 8 | 8.5 | 8 | 8 | button hierarchy, empty success dialog, app vs. virtual-controller symbols, tray at 16 px |
 | [3](design/round-3.md) | **9** | **9** | **9** | **9** | exit criterion reached |
 
-Later versions had their own rounds until every member rated 9/10 again: [version 1.3, hiding controllers](v1.3-hide-controllers.md) and [version 1.4, updates](v1.4-updates.md).
+Later versions had their own rounds until every member rated 9/10 again: [version 1.3, hiding controllers](v1.3-hide-controllers.md), [version 1.4, updates](v1.4-updates.md) and [version 1.4.1, fixes](v1.4.1-fixes.md).
 
 The council reviewed the German UI. The English translation added later uses the same layout and was checked via `--snapshot` (files prefixed `en-`).
 
